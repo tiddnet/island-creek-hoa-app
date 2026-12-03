@@ -59,7 +59,10 @@ document.getElementById("print-btn").addEventListener("click", () => window.prin
 
 document.getElementById("reset-btn").addEventListener("click", () => {
   if (!confirm("Clear all check-ins for today's meeting? This affects everyone viewing this page.")) return;
-  setDoc(meetingRef, { checked: {} }, { merge: true });
+  // Firestore merges an empty map as a no-op, so { checked: {} } with merge
+  // leaves every key in place. deleteField() actually removes the map, which
+  // onSnapshot reads back as {} -> every row unchecked.
+  updateDoc(meetingRef, { checked: deleteField() });
 });
 
 // ---- Motions & votes -------------------------------------------------------
