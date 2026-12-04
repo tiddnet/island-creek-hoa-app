@@ -12,10 +12,13 @@ import { SiteNav } from "@/shared/SiteNav"
 
 type Row = Lot & { id: string }
 
+const Wrap = ({ children }: { children: string }) => <span className="block whitespace-normal break-words">{children}</span>
+
 const columns: DataTableColumn<Row>[] = [
   { key: "address", header: "Address", sortable: true, sortValue: (r) => r.order },
-  { key: "owner", header: "Owner", sortable: true },
-  { key: "house", header: "House", sortable: true, cell: (r) => r.house || "—", sortValue: (r) => r.house ?? "" },
+  // DataTable's phone card view truncates values with an ellipsis; a block that wraps keeps full names readable.
+  { key: "owner", header: "Owner", sortable: true, cell: (r) => <Wrap>{r.owner}</Wrap> },
+  { key: "house", header: "House", sortable: true, cell: (r) => <Wrap>{r.house || "—"}</Wrap>, sortValue: (r) => r.house ?? "" },
 ]
 
 function formatDay(d: string) {
