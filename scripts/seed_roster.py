@@ -47,7 +47,15 @@ def main() -> None:
         help="Local (private, never committed here) directory.json from the "
              "island-creek-hoa repo.",
     )
+    ap.add_argument(
+        "--verified-on",
+        required=True,
+        help="Date (YYYY-MM-DD) the lot list was verified against Dare County "
+             "public records. Shown on the roll call.",
+    )
     args = ap.parse_args()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.verified_on):
+        ap.error("--verified-on must be YYYY-MM-DD")
 
     data = json.loads(Path(args.source).expanduser().read_text())
     parcels = [p for p in data["parcels"] if not p["is_hoa_common"]]
@@ -67,6 +75,7 @@ def main() -> None:
             "owner": owner,
             "house": house,
             "order": order,
+            "verifiedOn": args.verified_on,
         })
         req = urllib.request.Request(
             f"{base_url}/{doc_id}",

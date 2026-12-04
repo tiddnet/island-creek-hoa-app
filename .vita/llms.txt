@@ -1,0 +1,336 @@
+# Vita design system
+
+> Vita is the body of the product: the only source of UI. Components are imported from @/components/vita/*, tokens are Tailwind utilities, patterns are documented flows. Never create local components or raw values.
+
+Start with: docs/components/choosing-components.md (decision guide) · docs/identity/principles.md · docs/decisions/ (system decisions, read before changing what they cover) · skills/vita-architect/SKILL.md
+
+## Getting started
+
+- [Changelog](docs/getting-started/changelog.md): Every change to Vita, newest first, on one timeline. Breaking changes are marked and say how to migrate.
+- [CLI](docs/getting-started/cli.md): One command line to install Vita, add components, stay up to date and audit any repo.
+- [Designing for desktop](docs/getting-started/desktop.md): A big screen, a precise pointer and a keyboard: on desktop Vita shows more at once, nests less, puts every command in reach and lets people shape their workspace.
+  - use: Designing any screen people use at a desk, with a mouse, trackpad and keyboard; Deciding how much to show at once, and where commands live
+  - avoid: Phones and tablets → Touch adapts by itself (decision)
+- [Installation](docs/getting-started/installation.md): Add Vita to a React + Tailwind v4 product in one command, components, styles, docs, agent skills, the audit and its hooks.
+- [Registry](docs/getting-started/registry.md): Vita ships as source, a registry of components, hooks, blocks, icons and styles you install into your repo and own.
+- [Skills](docs/getting-started/skills.md): Seven skills teach AI agents to design and build with Vita like a designer would, installed with Vita into every product.
+
+## Identity
+
+- [Animus, anima, vita](docs/identity/about.md): Every product has a mind and a soul. Vita is where they come alive. The first agentic design system, made for AI products and the agents that build them.
+- [Design principles](docs/identity/principles.md): Four principles every Vita screen is built on, then the timeless principles of interface design they stand on. When two conflict, the lower number wins.
+
+## Foundations
+
+- [Accessibility](docs/foundations/accessibility.md): WCAG 2.2 AA is the floor. Components are accessible by default; composition is where teams break it.
+  - use: Always
+  - avoid: Never "add accessibility later"
+- [Color](docs/foundations/color.md): Semantic tokens only. Color communicates interactivity, status and hierarchy; it never decorates.
+  - use: Coloring anything, via semantic utilities (bg-layer-1, text-muted-foreground, border-border-subtle)
+  - avoid: Palette colors in product code (bg-blue-500) → they don't exist as utilities; Hex/rgb/oklch literals → forbidden; Color as the only carrier of meaning → pair it with an icon and text
+- [Content, personae & taxonomy](docs/foundations/content.md): Words are part of the design system. Personae decide who we speak to, the taxonomy fixes the words, and skills enforce them.
+  - use: Writing any user-visible string, labels, buttons, errors, empty states, emails, AI responses; Starting a new product or flow (create personae first)
+  - avoid: Inventing a term that isn't in the taxonomy → add it to the taxonomy first; Writing copy before knowing the persona
+- [Grid & layout](docs/foundations/grid.md): A 16-column grid for page structure, stacks for everything inside it.
+  - use: Laying out a page or region (Grid + Column); Arranging elements vertically (Stack) or horizontally (Inline)
+  - avoid: Hand-written flex/grid divs with custom gaps → use Stack, Inline and Grid; Absolute positioning for layout → only for overlays, badges and icons in controls
+- [Icons](docs/foundations/icons.md): One icon set through one Icon component, at four sizes. An icon supports a label; it rarely replaces one.
+  - use: Reinforcing an action or a status label; Icon-only controls with universal meaning (close, search, menu, overflow), always with a tooltip
+  - avoid: Other icon libraries → forbidden; Decorating headings or list items; Large illustrative use → Pictogram
+- [Material](docs/foundations/material.md): Everything that floats above the page is frosted glass. The higher it floats, the more it frosts and the more of what's behind shows through.
+  - use: Any surface with a z-index, side nav, header, right panel, menus, popovers, dialogs, notifications, pinned toolbars
+  - avoid: In-flow containers (cards, tiles, lists) → solid layers (layer-1..3); Tooltips → the solid inverse surface; Custom blur or translucency → use a glass tier
+- [Motion](docs/foundations/motion.md): Choreography is everything. Nothing snaps, every change transitions, variants morph like liquid, numbers roll and text reveals.
+  - use: Always, motion is on by default for every property change
+  - avoid: Switching transitions off on a component → tune duration or easing instead; Raw durations or cubic-beziers (duration-300, ease-[...]) → use tokens; Decorative loops, parallax, attention-seeking bounces
+- [Pictograms](docs/foundations/pictograms.md): Large pictograms for empty states, onboarding and feature tiles. Never as controls.
+  - use: Empty states (first use, no results, error); Onboarding and feature explanations; Large clickable tiles that introduce a product area
+  - avoid: Buttons, navigation, table cells, anything under 48px → Icon; Decorating every section of a page → one pictogram per view at most
+- [Spacing](docs/foundations/spacing.md): One 2px-based scale, density-aware control sizes, and a hard ban on off-scale values.
+  - use: Any padding, margin or gap
+  - avoid: Arbitrary values like p-[13px] → forbidden; Off-scale steps (p-5, gap-7, m-9) → the audit rejects them
+- [Theming & personalisation](docs/foundations/theming.md): Change about ten variables in one file and the whole system re-skins, color, shape, density, type and motion.
+  - use: Adapting Vita to a new brand or product; Making a denser admin tool or a calmer consumer app
+  - avoid: Tweaking a single component → change the knob, or propose a variant upstream; Adding a one-off color → add a semantic token through a design-system change
+- [Typography](docs/foundations/typography.md): Ten roles generated from one base size and one ratio. Google Sans Flex for words, Google Sans Code for code and numbers.
+  - use: Any text, pick the ROLE (title-2, body, caption), not a size
+  - avoid: Tailwind sizes (text-sm, text-2xl) → they don't exist in Vita; Changing size to create emphasis inside a paragraph → use font-medium or font-semibold
+- [Vita for AI](docs/foundations/vita-for-ai.md): How Vita shows AI to the people using a product (honest, explainable, in their control), and how it lets AI agents build that product like a designer would.
+  - use: Designing any screen where AI generates, suggests, fills in, searches or speaks; Choosing how AI work looks, waits, explains itself and hands control back; Setting up an agent to design or build with Vita
+  - avoid: Branding or marketing flair → Sofia's water is reserved for AI provenance; Plain logic that isn't AI (a sort, a calculation) → ordinary components, no AI marks
+
+## Components
+
+- [Accordion](docs/components/accordion.md): A vertical stack of headers that each reveal a section. Progressive disclosure for content users scan by title.
+  - use: FAQs, help content, long settings grouped by topic; Filter panels with many facets; Mobile layouts where sections would otherwise make the page very long
+  - avoid: One section → Disclosure or ExpandableTile; Content most users need → show it; Peer views of an object → Tabs; Sequential steps → ProgressIndicator
+- [AI label](docs/components/ai-label.md): Marks anything generated, suggested or autofilled by AI, and explains how, in one click.
+  - use: A field value, cell, tile or message was produced or changed by AI; An AI-powered feature needs a visible, explainable marker
+  - avoid: Branding or marketing flair → the AI gradient is reserved for AI provenance; Content that a human reviewed and edited → remove the label once a human takes ownership, or show "Edited"
+- [Avatar](docs/components/avatar.md): A person, at a glance. Their photo when there is one, otherwise their initials, white on a soft, muted blue gradient mixed from Vita palette tokens. Three sizes.
+  - use: Showing who wrote, sent, owns or is assigned something (messages, lists, comments, headers)
+  - avoid: An agent, an app or a system → IconPlaceholder; The AI working → Thinking
+- [Breadcrumb](docs/components/breadcrumb.md): Shows where the user is in a hierarchy of three or more levels and lets them move up.
+  - use: Pages nested ≥ 3 levels deep (Workspace / Projects / Q3 forecast); Detail pages reached from a list, where "up" is meaningful
+  - avoid: Flat products (≤ 2 levels) → the side nav already tells users where they are; Showing history ("back") → browser back / explicit Back button in flows; Steps in a process → ProgressIndicator
+- [Button](docs/components/button.md): Triggers an action. Clear hierarchy, strict restraint. One primary per view, and every other button steps down.
+  - use: The user performs an action (save, create, send, delete, open a modal); Grouping the actions that end a form, modal or flow (ButtonSet)
+  - avoid: Navigating to another page → Link (or ClickableTile); Choosing a value → Dropdown / RadioGroup / ContentSwitcher; Several related actions under one label → MenuButton; Toggling a setting → Toggle
+- [Capsule](docs/components/capsule.md): Quick feedback at the top centre. Icon on the left, title over subtitle in the middle, the semantic story on the right.
+  - use: Glanceable feedback that something connected, finished or is progressing; A live value worth watching for a few seconds (sync progress, a connection)
+  - avoid: The person's own action worked and there's something to read or undo → toast banner; Errors the user must fix → InlineNotification next to the cause; Long-running work the user should track → ProgressBar in the page
+- [Chat bubble](docs/components/chat-bubble.md): One message in a conversation between a person and an agent. Agent on the left, the person on the right; runs from the same author join.
+  - use: A conversation between a person and an agent, or between people; Showing what an agent said and when, in order
+  - avoid: A long AI answer inside a page → AISurface; A system notice ("Handed to Billing") → InlineNotification; Comments on a document → a list of comments, not bubbles
+- [Checkbox](docs/components/checkbox.md): Independent choices that take effect on submit, and multi-selection from a short list.
+  - use: Selecting any number of options from ≤ 6 (CheckboxGroup); A single opt-in inside a form (agree to terms, subscribe); Selecting rows in a table (handled by DataTable)
+  - avoid: The change applies immediately → Toggle; Exactly one choice → RadioGroup; More than ~6 options → MultiSelect
+- [Choosing a component](docs/components/choosing-components.md): The decision guide. Agents read this BEFORE picking any component. Start from the user's intent, not from the component you remember.
+- [Code snippet](docs/components/code-snippet.md): Code, commands and identifiers the user will copy. Copying is one click, with instant feedback.
+  - use: Showing commands, API keys, IDs, config the user must copy; Displaying code samples in docs/onboarding
+  - avoid: Displaying non-copyable monospace data in tables → Text variant="code"; Secrets that should be hidden by default → PasswordInput-style reveal + copy
+- [Composer](docs/components/composer.md): The intent-first input. Users type, dictate or attach what they want; the AI does the work and hands back something to review.
+  - use: Starting any task an agent can do (create, find, change, summarise); Replacing a long form with "describe it, then review it"; Chat, assistant panels, command entry
+  - avoid: A single known value (a name, a date) → TextInput / DatePicker; Searching a list → Search; Instant settings → Toggle
+- [Contained list](docs/components/contained-list.md): A titled list of similar items, each a row with an optional action.
+  - use: Members, connected apps, recent files, settings groups; Rows that each open something or have one trailing action; Lists inside panels and popovers (kind="disclosed")
+  - avoid: Multi-attribute records to sort/compare → DataTable; Plain bullet points → List; Hierarchies → TreeView
+- [Content switcher](docs/components/content-switcher.md): A segmented control. Switch between alternate presentations of the same content. One segment is always selected.
+  - use: Changing how the same data is shown (List | Grid, Chart | Table); Changing the granularity of one dataset (Day | Week | Month); A mode with 2–5 mutually exclusive, equally weighted options that applies instantly
+  - avoid: The panels contain different content → Tabs; Picking a size or scale of the same content (48 · 64 · 80) → StepSlider; It's a form value submitted later → RadioGroup; More than 5 options → Dropdown; Binary on/off → Toggle
+- [Data table](docs/components/data-table.md): View, compare, sort, select and act on many uniform records. The workhorse of product UI.
+  - use: Many records with the same attributes (> ~5 rows or any sorting/selecting need); Users compare values across rows or act on several rows at once
+  - avoid: Few rows of key/value details → StructuredList; Heterogeneous items with one action each → ContainedList; Visual browsing → Tile grid; One column → it's a list
+- [Date picker](docs/components/date-picker.md): Dates by typing first, with a calendar when it helps. Simple, single and range.
+  - use: simple, known dates far from today (birthday, contract start years ago): typing is fastest; single, near-future scheduling where weekday context matters (go-live, deadline); range, periods (reporting range, booking)
+  - avoid: Relative ranges ("Last 7 days") → Dropdown of presets (optionally + custom range); Time only → TextInput with time type
+- [Dropdown](docs/components/dropdown.md): Choosing values from a list, Dropdown (one), Combobox (one, filterable) and Multiselect (many), all built from the same Option rows.
+  - use: Dropdown, one of 7–20 options, options need descriptions/icons, or consistent styling in app chrome; Combobox, one of 20+ options where users know what to type (tool, country, team member); Multiselect, several of more than 6 options (markets, tags, assignees); Inline type, compact "Sort by: Newest ▾" in toolbars
+  - avoid: 2–6 options → RadioGroup (or ContentSwitcher for views); Actions → Menu / MenuButton (dropdowns choose values; menus do things); Options written inline as children → Select (same control)
+- [File uploader](docs/components/file-uploader.md): Attach files by browsing or dropping, with per-file status and errors that explain the fix.
+  - use: dropzone, uploading is the main task of the view (import, document collection); button, attaching as one field among others in a form
+  - avoid: Importing structured data with mapping → a dedicated import flow (pattern), with FileUploader as step 1
+- [Form](docs/components/form.md): The structural pieces of every form. Form, FormGroup, FormRow, FormActions, FluidForm and the FieldShell wiring every input uses.
+  - use: Any time the user enters data that is submitted together
+  - avoid: Single instant settings → Toggle rows, no form wrapper needed; Inline edits of one value → read-only-states pattern (view → edit)
+- [Gotcha](docs/components/gotcha.md): The tiniest feedback, a small badge beside the pointer ("Copied") that follows it for a moment and fades. It sits where the person is already looking.
+  - use: A small, local action worked and needs one word of acknowledgement (copied, saved, added); The control has no label of its own to change (an icon button)
+  - avoid: A result the person may want later, or that landed somewhere else → toast; An error → the field's message or an InlineNotification; A state the control already shows (a toggle, a selected tab) → nothing
+- [Helper text](docs/components/helper-text.md): One small, muted line that says how to use what it sits under. Use it wherever a hint is needed; fields use it too, so every hint in Vita looks the same.
+  - use: A one-line hint or requirement, anywhere it's needed; A field's hint (fields set it for you through helperText)
+  - avoid: A field's error or warning → the field's invalidText / warnText; Something that needs attention → Callout; A paragraph of explanation → Text
+- [Icon placeholder](docs/components/icon-placeholder.md): The leading visual slot, a colored glyph on a neutral squircle tile, in small, medium and large. One look for list items, notifications and toast banners.
+  - use: Leading visual of a list row (settings, objects); The left side of a notification or toast banner; An agent or app mark next to its name
+  - avoid: An icon inline with text or inside a button → Icon; Large illustrative marks → Pictogram; A person → avatar media
+- [Inline loading](docs/components/inline-loading.md): The status of one operation, in place, "Saving…" → "Saved" → gone.
+  - use: Auto-save and background save feedback next to the thing being saved; An action whose result appears in place (toggle persisted, row updated)
+  - avoid: Blocking actions → Button loading; Page/region loads → Skeleton / Loading
+- [KPI](docs/components/kpi.md): A key number with its label and trend. Group related KPIs in one surface; put a page's headline numbers on the right of its header.
+  - use: Dashboards and overview pages, the handful of numbers that summarise a thing; A page header's summary (PageHeader kpis)
+  - avoid: Many numbers to compare row by row → DataTable; A state rather than a number → StatusIndicator; Progress toward a limit → ProgressBar
+- [Link](docs/components/link.md): Navigation to another page, section or resource. If it changes data, it's a Button.
+  - use: Navigating to another page or anchor; Referencing a resource inside running text; Opening external documentation (external)
+  - avoid: Performing an action (save, delete, open modal) → Button (ghost if it must look light); A whole card is the destination → ClickableTile; Going up a hierarchy → Breadcrumb
+- [List item](docs/components/list-item.md): The settings row. Icon placeholder on the left, title over an optional subtitle, and the control or chevron on the far right. Group related rows into one card.
+  - use: Settings, preferences and account pages; Navigating into an object or a sub-page; A short list of objects, each with one control
+  - avoid: Sorting, many attributes or bulk actions → DataTable; Pure text bullets → List; A titled list with a list-level action → ContainedList
+- [List](docs/components/list.md): Typographic lists inside content, bullets and numbered steps. Not interactive.
+  - use: Unordered, sets of related points in content; Ordered, sequential instructions where order matters
+  - avoid: Interactive rows → ContainedList; Records → DataTable / StructuredList
+- [Live waveform](docs/components/live-waveform.md): Sound, as it happens. Rounded bars that follow a voice in real time, the person's microphone or the agent's voice.
+  - use: Showing that a microphone hears the person (recording, voice input, a call); Showing the agent's voice while it speaks
+  - avoid: The AI is working without sound → Thinking; A recording's playback position → a progress control; Decoration with no real sound behind it
+- [Menu buttons](docs/components/menu-buttons.md): Three buttons that open menus. MenuButton groups actions, ComboButton adds alternatives to a default action, OverflowMenu hides secondary actions.
+  - use: MenuButton, several equally important related actions under one label ("Export ▾", "Create ▾"); ComboButton, one dominant action plus variations ("Save" | "Save as…", "Save as template"); OverflowMenu, secondary actions on a row, tile, card or page header (⋮)
+  - avoid: Selecting a value → Dropdown; A single action → Button; Primary page actions hidden in an overflow → keep the primary visible
+- [Menu](docs/components/menu.md): A temporary list of actions, opened from a trigger or right-click. Menus hold verbs, not values and not destinations.
+  - use: Offering 3–10 actions without taking permanent space; View options that toggle (show grid, compact rows) via MenuCheckboxItem; Power-user shortcuts via right-click (ContextMenu), always duplicated elsewhere
+  - avoid: Choosing a form value → Dropdown / Select; Navigation → Side nav, Tabs, Links; 1–2 actions → show them as buttons; More than ~10 items or deep nesting → rethink the IA
+- [Mini chart](docs/components/mini-chart.md): One value at a glance in a round tile the size of a thumb, a gauge, a range, a level, a colour or a progress, for dashboards and device controls where many values sit side by side.
+  - use: Dashboards and device screens with many single values side by side (a home, a car, a machine); A value people read in a glance, where its place on a scale matters more than the exact number
+  - avoid: A trend over time or a comparison → a full chart; A key number with its change → KPI; Progress through a task → ProgressBar
+- [Modal](docs/components/modal.md): Interrupts to focus on one task or decision. Modality is a last resort.
+  - use: Confirming a destructive or irreversible action (ConfirmModal danger); A short, self-contained task (≤ 5 fields) that shouldn't leave the page; Critical information that must be acknowledged
+  - avoid: The user needs to see the page while working → RightPanel; A couple of options next to a control → Popover; Long forms or multi-step flows → a page; Success messages → toast; Opening a modal from a modal → never
+- [Notification](docs/components/notification.md): System messages with one anatomy, icon placeholder, title over subtitle, optional action. Inline for problems tied to a place, toast banner for confirmation, callout for static guidance.
+  - use: Inline, errors/warnings about a section, form summary, account-level issues; Toast, brief confirmation of something the user just did (with optional Undo); Callout, permanent, non-dismissible contextual guidance
+  - avoid: A decision is required before continuing → Modal; Field-level validation → the field's invalidText; Errors inside a toast that need action → InlineNotification near the cause; A system state to glance at (connected, syncing, progress) → Capsule; Marketing/announcements → not a system notification
+- [Number input](docs/components/number-input.md): Precise numeric entry with steppers, bounds and units.
+  - use: Exact quantities with small adjustments (concurrent runs, seats, timeout, percentage); Values with min/max bounds the user must respect
+  - avoid: Approximate values where feel matters → Slider; Identifiers that happen to be digits (phone, postcode, ID) → TextInput inputMode="numeric"; Large free-form amounts (currency) → TextInput with inputMode="decimal" and formatting
+- [Pagination](docs/components/pagination.md): Split large datasets into pages, with page-size control and an honest item count.
+  - use: Tables and lists with more items than fit comfortably (> 25–50); Users need to reference positions ("it was on page 3") or know the total
+  - avoid: Feeds or activity streams users scroll through → "Load more" / infinite loading; Fewer items than one page → no pagination
+- [Popover](docs/components/popover.md): A non-modal layer anchored to a trigger, opened by click, for rich or interactive content. Includes Toggletip.
+  - use: Small interactive content next to a control (column picker, quick assign, filter panel); Toggletip, an explanation with a link or more than one sentence, opened by an ⓘ button
+  - avoid: Plain text hint on hover → Tooltip; Blocking decisions or long forms → Modal; Large contextual work areas → RightPanel; A list of actions → Menu
+- [Preview picker](docs/components/preview-picker.md): Choose one option by seeing what it does. Each option is a small tile that shows its effect, so nobody has to translate a number into a feeling.
+  - use: Settings whose result is visual (a corner radius, a density, a text size, a speed); Theme and appearance editors
+  - avoid: Colours → SwatchPicker; Options that are words, not effects → ContentSwitcher / RadioGroup; A precise value nobody needs to see first → NumberInput
+- [Progress bar](docs/components/progress-bar.md): Progress of a system process with a measurable end, or indeterminate when the end is unknown. Also quota and usage.
+  - use: Uploads, imports, exports, setup jobs longer than ~2 seconds; Usage vs limit (seats, storage) with helper text
+  - avoid: Steps the user completes → ProgressIndicator; Short actions → Button loading / InlineLoading; Content loading with known layout → Skeleton
+- [Progress indicator](docs/components/progress-indicator.md): The steps of a multi-step task, with where the user is and what's left. Completed steps stay reachable.
+  - use: Wizards, onboarding, checkout, 3–6 sequential steps the user completes
+  - avoid: System progress → ProgressBar; Non-sequential sections → Tabs; 2 steps → a single page with a clear continue; 7+ steps → split the flow or group steps
+- [Radio button](docs/components/radio-button.md): Exactly one choice from 2–6 visible options. Showing all options makes decisions faster.
+  - use: One choice from 2–6 options the user should compare; Options need helper text explaining consequences (price, speed)
+  - avoid: More than 6 options → Dropdown / Select; Rich visual options → SelectableTile (single); Switching a view instantly → ContentSwitcher; On/off → Toggle / Checkbox
+- [Scramble text](docs/components/scramble-text.md): Text on its way, set in its real typeface. Glyphs change one by one where the words will be, each blurring out as the next blurs in, then the real text lands in random order.
+  - use: A title, name, value or sentence is loading and its style is known; Numbers or IDs are on their way (charset digits or mixed); Refreshing text in place (loading with the old text present)
+  - avoid: Avatars, images, cards and other shapes → Skeleton; A region whose layout is unknown → Loading (Thinking); Known progress → ProgressBar
+- [Search](docs/components/search.md): Find items in a collection by query. Always labelled, instantly clearable, and scoped to what it searches.
+  - use: Filtering a table/list by text (toolbar variant); Global or page-level search (field variant, lg); Space-constrained headers/toolbars (expandable)
+  - avoid: Picking one value from a known list → Combobox; Entering a value that will be saved → TextInput
+- [Select](docs/components/select.md): Pick one value, written with SelectOption/SelectGroup children. The same Vita listbox as Dropdown, never the operating system's menu.
+  - use: One value from a list you write inline (a handful of known options, grouped options); Forms where the options live in the markup rather than in data
+  - avoid: Options come from data → Dropdown (items prop); 2–6 options → RadioGroup (show them); Users need to type to find → Combobox; Several values → MultiSelect / CheckboxGroup
+- [Selection highlight](docs/components/selection-highlight.md): How selected text looks in Vita, rounded rows in the primary's tint that melt into each other where lines meet, drawn from the first frame of the drag.
+  - use: Once, at the app root, so every selection in the product looks the same
+  - avoid: Marking text that isn't selected (search matches, mentions) → a Tag or a styled span
+- [Slider](docs/components/slider.md): Choose a value or range where relative position matters more than precision. The value is always visible.
+  - use: Adjusting a continuous value with immediate feedback (volume, opacity, zoom); Filtering by a numeric range (price, weight) with two thumbs
+  - avoid: Exact values matter → NumberInput; A few ordered steps of one property (a size, a density) → StepSlider (below); A few unordered options → RadioGroup / ContentSwitcher; The range is huge (0–1,000,000) → NumberInput(s)
+- [Structured list](docs/components/structured-list.md): A small, read-mostly set of rows and columns, details, specs and comparisons. Selectable when choosing one row.
+  - use: Key/value details of one object (condensed + flush); Comparing a few options across attributes (plans, models); Choosing one of a few rows with multiple attributes (selectable)
+  - avoid: Many rows, sorting, pagination, bulk actions → DataTable; Items with individual actions → ContainedList
+- [Swatch picker](docs/components/swatch-picker.md): Choose one colour from a small set of circles. Every option is visible, so people pick the colour they recognise instead of dialling one in.
+  - use: A colour from a small, curated set (brand colour, a label or tag colour, a theme tint); Settings and theme editors
+  - avoid: A precise or continuous colour (any hue, a hex value) → Slider or TextInput; More than about 14 colours → Dropdown with a colour icon per option; Choosing anything that isn't a colour → RadioGroup / ContentSwitcher
+- [Tabs](docs/components/tabs.md): Switch between peer views of the same context, Overview · Activity · Settings.
+  - use: pill (default), page-level views of one object; a raised pill slides between tabs; line, dense toolbars or where a track would be too heavy; contained, tabs attached to a panel/tile (secondary level)
+  - avoid: Same data in different presentations → ContentSwitcher; The same content at a different size or scale → StepSlider (tabs mean different content in each); Steps the user must complete in order → ProgressIndicator; Navigation between different objects/areas → Side nav; Content users need to compare side by side → show both; A single tab → no tabs
+- [Tag](docs/components/tag.md): Short labels that categorise, show status in dense rows, or represent applied filters.
+  - use: Read-only, categories/metadata on items (region, type); Status in dense table rows (with icon); Dismissible, applied filters / chosen values the user can remove; Selectable, quick filter chips (toggle on/off); Operational, "+3" that reveals more in a popover
+  - avoid: Actions → Button; Status on detail pages or with more nuance → StatusIndicator; Long text (> 3 words) → it's not a tag
+- [Text input](docs/components/text-input.md): Single-line free text (plus TextArea and PasswordInput). Floating label inside, help below, errors that explain the fix.
+  - use: Free text the system can't predict (names, titles, references); Numeric identifiers, phone, postcode, card (inputMode="numeric"); Long text, TextArea; secrets, PasswordInput
+  - avoid: A known set of answers → RadioGroup / Dropdown / Combobox; Quantities → NumberInput; Dates → DatePicker; Searching a collection → Search
+- [Thinking](docs/components/thinking.md): Vita never spins, it thinks. Tiny particles that blend like liquid show what kind of work is happening. Skeletons whenever the layout is known.
+  - use: Skeleton, content with a known shape is on its way (cards, tables, profiles); Loading / Thinking, a region is working and its layout is unknown; Loading overlay, interaction must be blocked while a region recomputes
+  - avoid: A single action → Button loading / InlineLoading; Measurable progress → ProgressBar; Anything under 300ms → show nothing; Spinners → they belong to the old world (the audit rejects them)
+- [Tile](docs/components/tile.md): A surface that groups related content. Base, clickable, selectable and expandable, and never nested.
+  - use: Base, grouping related info on a page (a metric, a summary); Clickable, a card that is one destination (a project, a feature area); Selectable, choosing among rich options (plans, templates), single or multi; Expandable, summary first, details on demand; TileSet, several cards that share one meaning, as one object
+  - avoid: Tables of records → DataTable; Wrapping every section in a card "to make it look designed" → use whitespace; Tiles inside tiles → flatten the hierarchy
+- [Timeline](docs/components/timeline.md): Events in time order on one vertical line, changelogs, run history, an agent's steps, audit trails.
+  - use: A history people read top to bottom (changelog, activity, an agent's steps, an audit trail)
+  - avoid: Steps a user completes → ProgressIndicator; Records to sort and compare → DataTable; A single latest state → StatusIndicator
+- [Toggle](docs/components/toggle.md): A switch for binary settings that take effect immediately. The rule: no Save button after a toggle.
+  - use: Turning a feature or preference on/off with immediate effect (settings pages, panels)
+  - avoid: The change applies on form submit → Checkbox; More than two states → RadioGroup / ContentSwitcher; Selecting items in a list → Checkbox
+- [Tooltip](docs/components/tooltip.md): A short plain-text name or hint on hover/focus. Includes DefinitionTooltip for glossary terms.
+  - use: Naming icon-only buttons (automatic with IconButton); Revealing the full text of truncated content; Defining a domain term inline (DefinitionTooltip); Explaining why a control is disabled
+  - avoid: Interactive content, links, or anything the user must read → Toggletip / Popover; Critical information → put it on the page; Repeating the visible label → no tooltip
+- [Tree view](docs/components/tree-view.md): Navigate or select within a hierarchy of unknown depth, with full keyboard support.
+  - use: File/folder structures, org charts, category taxonomies, nested workspaces; The user needs to see siblings and ancestors while choosing
+  - avoid: ≤ 2 fixed levels of navigation → Side nav (SideNavMenu); Collapsible content sections → Accordion; Nested records with attributes → DataTable with expandable rows
+- [UI shell header](docs/components/ui-shell-header.md): The product's persistent top bar, name, global navigation and global actions. 48px, on every screen.
+  - use: Every authenticated product screen (inside Shell)
+  - avoid: Building a custom top bar → forbidden; Page-level titles and actions → PageHeader (inside the main area); Marketing sites → a marketing header block
+- [UI shell left panel](docs/components/ui-shell-left-panel.md): Side navigation between the product's main areas. Expanded (default) or rail; an overlay drawer on small screens.
+  - use: Products with 5+ top-level areas or two-level navigation; Settings/admin areas with many sections
+  - avoid: 2–4 areas → HeaderNavItem in the Header; Views of one object → Tabs; Deep hierarchies → TreeView inside the panel
+- [UI shell right panel](docs/components/ui-shell-right-panel.md): A non-modal panel that slides over the content from the right, notifications, help, AI assistant, details, edit-in-context.
+  - use: Global panels opened from header actions (notifications, help, assistant); Viewing or editing an item's details while keeping the list visible; Filters for large tables (lg)
+  - avoid: Blocking decisions → Modal; Tiny content near a control → Popover; Primary page content → it belongs in the page
+
+## Patterns
+
+- [Agent conversation](docs/patterns/agent-conversation.md): How people and agents talk in Vita, the mini chat, thinking states, suggested replies and hand-offs to a person.
+  - use: A product lets people talk to an agent (support, onboarding, internal assistants); An agent drafts something a person reviews and sends
+  - avoid: The agent's answer is a page section, not a conversation → AISurface; A one-shot request that produces a result → Intent-first input
+- [Cards](docs/patterns/cards.md): A card is a pattern, not a component. It is composed of components (a Tile, an Icon, Text) to show one item people scan in a set.
+  - use: Items people scan side by side (tasks, tickets, runs, documents); A board or a grid where each item needs a status and a title
+  - avoid: Uniform records people compare → Data table; A list with one line per item → List / Contained list
+- [Common actions](docs/patterns/common-actions.md): Where actions live, how many are visible, and how create, edit, delete, save and export behave everywhere, with left-hand shortcuts.
+  - use: Any page, table, card or panel that exposes actions
+  - avoid: Inventing a new placement or verb for an action that already has one here
+- [Dialogs](docs/patterns/dialogs.md): Choosing between Modal, RightPanel, Popover, Toggletip and toast, and writing dialogs people understand in one glance.
+  - use: Any time UI needs to appear on top of the current page
+  - avoid: Content that could simply live on the page
+- [Disabled states](docs/patterns/disabled-states.md): When to disable, hide, or keep enabled and explain. Disabled without a reason is a dead end.
+  - use: A control exists but is temporarily not actionable
+  - avoid: Signalling form validity (keep submit enabled, validate on click); Permanently unavailable features (hide them)
+- [Disclosures](docs/patterns/disclosures.md): Progressive disclosure, show what most people need, reveal the rest on demand.
+  - use: Advanced options most users don't touch; Secondary details that would clutter a summary
+  - avoid: Hiding required fields; Hiding errors or critical information
+- [Email message](docs/patterns/email-message.md): One email, read or reviewed in place. Subject, sender, recipients and message; when an agent drafted it, a provenance header says so and carries the actions.
+  - use: Reviewing an email an agent drafted before it's sent; Showing a sent or received email inside a product (a thread, an activity log)
+  - avoid: A chat turn → ChatBubble; Writing an email from scratch → Form with a TextArea, or Composer
+- [Empty states](docs/patterns/empty-states.md): Every region that can be empty has a designed empty state, first use, no results, or error, each with a next step.
+  - use: A table, list, dashboard widget or page has nothing to show
+  - avoid: Showing a blank area or a lonely "No data"
+- [Filtering](docs/patterns/filtering.md): Narrowing a collection by attributes. Search + filters + visible applied state + an instant result count.
+  - use: Collections large enough that users look for subsets (tables, catalogs, logs)
+  - avoid: < ~20 items → sorting and scanning are enough
+- [Fluid styles](docs/patterns/fluid-styles.md): Fluid inputs, fields tile edge to edge with labels inside. For dense expert data entry.
+  - use: Expert users entering lots of structured data (configurations, admin records, bookings); Forms inside dense tools where vertical space is precious
+  - avoid: Consumer/first-time flows → default form style (more whitespace, calmer); Mixing with default fields in the same form
+- [Forms](docs/patterns/forms.md): How forms are structured end to end, single page vs multi-step, layout, validation, submission and recovery.
+  - use: Collecting data from the user
+  - avoid: Instant settings → Toggle rows; Editing one value → inline read-only → edit
+- [Global header](docs/patterns/global-header.md): What goes in the product-wide header, in which order, and what each global action opens.
+  - use: Every authenticated product
+  - avoid: Page-specific actions in the global header → PageHeader
+- [Global search](docs/patterns/global-search.md): How people find anything from anywhere, summon a Spotlight-style panel with ⌘K, type, open with Enter.
+- [Intent-first input](docs/patterns/intent-first.md): Describe, review, approve. The AI turns intent into a prepared result; the user corrects and ships it instead of filling in a form.
+  - use: Creating or configuring something with more than ~4 fields; Tasks users describe more easily than they fill in (an agent, a report, a rule)
+  - avoid: Tiny edits of one value → inline edit; Regulated data entry that must be typed exactly → Form
+- [List items](docs/patterns/list-items.md): The settings row. Icon placeholder on the left, title (and subtitle) in the middle, the control or chevron on the far right. Rows that belong together join into one card.
+  - use: Settings, preferences and account pages; Navigating into an object or sub-page (chevron rows); A short list of objects, each with one control (toggle, button, status)
+  - avoid: Comparing many attributes, sorting or bulk actions → DataTable; Pure text bullets → List; Lists with a titled header and a list-level action → ContainedList
+- [Loading](docs/patterns/loading.md): Orchestrating loading across a page, progressive, region by region, without layout shift and without loaders everywhere.
+  - use: Any view that fetches data
+  - avoid: Blocking the whole page for partial data
+- [Login](docs/patterns/login.md): Two-step, calm, secure login, identifier first, then password or SSO. Errors never leak whether an account exists.
+  - use: Any sign-in screen
+  - avoid: Custom login layouts per product → use LoginBlock and theme it
+- [Mic selector](docs/patterns/mic-selector.md): Choose which microphone to talk through, hear that it works, and mute it. One useMicrophone() drives the device list, the live preview and the mute.
+  - use: Before or during a voice conversation, in settings or the conversation bar's settings; Anywhere the person records audio and may have more than one microphone
+  - avoid: Choosing any other value → Dropdown; The whole voice call → ConversationBar (it opens this from its settings button)
+- [Notifications](docs/patterns/notifications.md): Matching the message to the right channel, toast, inline, modal, callout, or the notification panel.
+  - use: The system needs to tell the user something
+  - avoid: Messages the user doesn't need to act on or know about → don't send them
+- [Overflow content](docs/patterns/overflow-content.md): What to do when content doesn't fit, truncate, wrap, clamp, scroll, or collapse, and what must never be cut.
+  - use: Long names in tables, cards, nav, breadcrumbs; Long descriptions in constrained layouts; Too many tags/actions/items for the space
+  - avoid: Truncating labels, errors, buttons, or anything the user must read to act
+- [Read-only states](docs/patterns/read-only-states.md): Showing values the user can see but not change, and switching between viewing and editing.
+  - use: Detail pages where viewing is more common than editing; Values set by the system or by someone with more permissions
+  - avoid: Using disabled fields to display data (low contrast, not selectable)
+- [Right panel](docs/patterns/right-panel.md): A floating panel on the right for global tools and editing in context, built with the same rules as the left navigation.
+  - use: Global tools opened from the header (notifications, help, assistant, theme); Viewing or editing an item while keeping the page in view; Filters for a large table
+  - avoid: A decision that must block the page → Modal; A few options next to a control → Popover; Long multi-step flows → a page
+- [Search](docs/patterns/search.md): Global and scoped search, where it lives, how results appear, and how to handle nothing found.
+  - use: Users know what they're looking for by name/ID
+  - avoid: Browsing by attributes → Filtering
+- [Selection toolbar](docs/patterns/selection-toolbar.md): The capsule of actions that appears over text the moment someone selects it: Ask AI about the words, Cut, Copy, Paste and Delete, plus what your product can do with them.
+  - use: Text people select to act on it (notes, messages, documents, generated replies); Asking the AI about exactly the words someone selected (explain, summarise, rewrite); Offering product actions on a selection (Comment, Translate) next to the clipboard
+  - avoid: Formatting an editor's text (bold, lists, links) → Text toolbar; Actions on a whole item (a row, a card, a file) → Menu
+- [Status indicators](docs/patterns/status-indicators.md): One vocabulary of states across the product, shape, color and word together, mapped in the taxonomy.
+  - use: Showing the state of an object (agent, run, deployment, integration)
+  - avoid: Categorising (not a state) → Tag neutral; Transient feedback about a user action → toast / InlineLoading
+- [Text toolbar](docs/patterns/text-toolbar.md): Formatting controls for rich-text editing, grouped, labelled, keyboard-friendly, with shortcuts.
+  - use: Rich text editors (comments, descriptions, email drafts, notes)
+  - avoid: Plain text fields → TextArea; Page-level actions → PageHeader / ButtonSet
+- [Voice conversation](docs/patterns/voice-conversation.md): Talking to an agent with your voice. The turn is always visible, the microphone is always yours to control, and typing is always an option.
+  - use: A product offers a voice agent (support, booking, hands-free help)
+  - avoid: Text conversations → Agent conversation
+
+## Decisions
+
+- [Buttons](docs/decisions/buttons.md): One primary per page, dialog or side panel; the secondary is a faint primary wash with primary text; xl is rounder.
+- [Components and patterns](docs/decisions/components-and-patterns.md): A component is one building block with one job. A pattern is made of several components, arranged to do a task. Patterns never become components.
+- [Cursors say the interaction](docs/decisions/cursors.md): The pointer changes with what is under it, so people know before they click whether a thing opens, selects, types, drags or is unavailable.
+- [Fields and options](docs/decisions/fields-and-options.md): Soft field borders at rest; dropdown options are whole-row targets with a reserved left tick slot.
+- [Glass by elevation](docs/decisions/glass-by-elevation.md): Every floating surface is frosted glass, more frosted the higher it floats; the page scrolls beneath the shell so the material is visible.
+- [How Vita decides](docs/decisions/how-we-decide.md): Every system choice is a written record. Agents and people read the record before changing anything it covers; changing it means superseding it.
+- [Motion](docs/decisions/motion.md): Nothing snaps, except page load, global appearance swaps and floating-surface sizing, which never animate per element.
+- [Psychology on the person's side](docs/decisions/psychology.md): Vita grounds its layout, choice, feedback and wording rules in how people perceive, decide and remember, carried by the vita-psychology skill. Every principle is used to help the person, never to steer them.
+- [Release stages](docs/decisions/release-stages.md): Everything in Vita, and Vita itself, sits on one of three stages. Inception comes first, then Experimental, then Stable.
+- [Sofia is water](docs/decisions/sofia-is-water.md): Sofia and every AI mark are pure water, one clear lagoon read by depth, instead of the blue to violet to pink to orange rainbow that every assistant wears. It replaces the AI spectrum.
+- [Status semantics](docs/decisions/status-semantics.md): One map from meaning to colour and glyph, used by every status surface; status colours never decorate.
+- [The name is Vita](docs/decisions/the-name.md): Vita means life. It is the third of a triad with Animus (the logic) and Anima (the AI): the design system where both come alive.
+- [The slogan](docs/decisions/the-slogan.md): "The first agentic design system." Vita says what it is for in one line, made for AI products and the agents that build them. It replaces "Give your ideas life."
+- [Touch adapts by itself](docs/decisions/touch.md): When a finger is the pointer, Vita grows its targets and hit areas, keeps its type proportionate, lightens its glass and switches the thinking orb to a filter-free renderer, without a knob and without a product doing anything.
+- [Weather tint](docs/decisions/weather-tint.md): Floating layers lean cold or warm with the weather outside, Dynamic by default, or fixed Neutral, Cold or Warm.
+- [White point](docs/decisions/white-point.md): Warmth is the screen's white point, one tint multiplied over everything, so colours keep their hue. The dial and the weather both set it.

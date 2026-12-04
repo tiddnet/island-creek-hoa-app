@@ -1,0 +1,317 @@
+/*
+ * VITA MOTION
+ * Productive vs expressive durations & easings, plus a physical spring.
+ * Every duration is multiplied by --vita-motion-scale. Reduced motion swaps
+ * movement for opacity (cross-fade instead of movement), never removes feedback.
+ */
+:root {
+  --_m: var(--vita-motion-scale);
+  --vita-duration-fast-01: calc(70ms * var(--_m));     /* micro: toggle, checkbox, button press */
+  --vita-duration-fast-02: calc(110ms * var(--_m));    /* fades, hover, color changes */
+  --vita-duration-moderate-01: calc(150ms * var(--_m));/* small expand: dropdown, tooltip, popover */
+  --vita-duration-moderate-02: calc(240ms * var(--_m));/* expand: accordion, toast, side panel */
+  --vita-duration-slow-01: calc(400ms * var(--_m));    /* large: modal, page-level transition */
+  --vita-duration-slow-02: calc(700ms * var(--_m));    /* background dim, expressive hero */
+  --vita-duration-expressive: calc(480ms * var(--_m)); /* the expressive character: gentle, long settle */
+
+  --vita-ease-productive: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --vita-ease-productive-enter: cubic-bezier(0, 0, 0.38, 0.9);
+  --vita-ease-productive-exit: cubic-bezier(0.2, 0, 1, 0.9);
+  /* expressive: soft start, long graceful settle, gentle but unmistakable */
+  --vita-ease-expressive: cubic-bezier(0.22, 1, 0.36, 1);
+  --vita-ease-expressive-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --vita-ease-expressive-exit: cubic-bezier(0.55, 0, 0.75, 0.2);
+  /* critically damped spring (no visible bounce) */
+  --vita-ease-spring: linear(0, 0.18 4%, 0.5 11%, 0.76 19%, 0.9 27%, 0.97 37%, 1.005 50%, 1.008 62%, 1.002 80%, 1);
+}
+
+@keyframes vita-fade-in { from { opacity: 0 } }
+@keyframes vita-fade-out { to { opacity: 0 } }
+@keyframes vita-scale-in { from { opacity: 0; transform: scale(0.96) } }
+@keyframes vita-scale-out { to { opacity: 0; transform: scale(0.96) } }
+@keyframes vita-slide-up-in { from { opacity: 0; transform: translateY(1rem) scale(0.98); filter: blur(8px) } }
+@keyframes vita-slide-down-out { to { opacity: 0; transform: translateY(0.5rem) } }
+/* Dropdown lists: slide in from below (productive, no scale, no width growth) and sink back out. */
+/* Floating surfaces you asked for (dropdown lists, menus, popovers) are visible on their first frame and only settle
+   into place: a fade from transparent reads as a delay after the click. */
+/* A digit or separator joining a rolling value grows from nothing (its neighbours slide over to make room);
+   one leaving shrinks away. Never clipped: only its width and opacity change. */
+@keyframes vita-reel-in { from { max-width: 0; opacity: 0 } to { max-width: 1em; opacity: 1 } }
+@keyframes vita-reel-out { from { max-width: 1em; opacity: 1 } to { max-width: 0; opacity: 0 } }
+@keyframes vita-list-rise { from { transform: translateY(0.25rem) } }
+@keyframes vita-surface-in { from { opacity: 0.6; transform: scale(0.98) } }
+@keyframes vita-soft-in { from { opacity: 0.6 } }
+@keyframes vita-list-sink { to { opacity: 0; transform: translateY(0.25rem) } }
+@keyframes vita-slide-left-in { from { transform: translateX(100%) } }
+@keyframes vita-slide-right-out { to { transform: translateX(100%) } }
+/* Floating right panel: travels its width plus its inset and shadow, so it starts and ends fully off-screen. */
+@keyframes vita-float-in-right { from { transform: translateX(calc(100% + 2rem)) } }
+@keyframes vita-float-out-right { to { transform: translateX(calc(100% + 2rem)) } }
+@keyframes vita-slide-right-in { from { transform: translateX(-100%) } }
+@keyframes vita-slide-left-out { to { transform: translateX(-100%) } }
+@keyframes vita-collapse-down { from { height: 0 } to { height: var(--radix-accordion-content-height, var(--radix-collapsible-content-height)) } }
+@keyframes vita-collapse-up { from { height: var(--radix-accordion-content-height, var(--radix-collapsible-content-height)) } to { height: 0 } }
+@keyframes vita-spin { to { transform: rotate(360deg) } }
+@keyframes vita-shimmer { from { background-position: 150% 0 } to { background-position: -50% 0 } }
+@keyframes vita-indeterminate { from { transform: translateX(-100%) } to { transform: translateX(250%) } }
+/* A glyph changing in place (ScrambleText): the old one blurs out while the new one unblurs in, same spot, like a
+   lock-screen clock. No movement, no scale: only focus and presence. */
+@keyframes vita-glyph-in { from { opacity: 0; filter: blur(6px) } to { opacity: 1; filter: none } }
+@keyframes vita-glyph-out { from { opacity: 1; filter: none } to { opacity: 0; filter: blur(6px) } }
+/* On touch the glyphs only fade: a loading line is a continuous animation, and phones get no per-frame filters
+   (decision: Touch adapts by itself). */
+@media (pointer: coarse) {
+  :root {
+    --animate-glyph-in: vita-fade-in var(--vita-duration-moderate-02) var(--vita-ease-productive) both;
+    --animate-glyph-out: vita-fade-out var(--vita-duration-moderate-02) var(--vita-ease-productive) both;
+  }
+}
+@keyframes vita-text-in { from { opacity: 0; transform: translateY(0.6em); filter: blur(8px) } to { opacity: 1; transform: none; filter: blur(0) } }
+/*
+ * GRAVITY, expressive arrivals are briefly subject to gravity: they FALL in (accelerating), dip a hair below
+ * their resting place, and settle back (decelerating). Lowest point at 60%. Productive UI (menus, tooltips,
+ * page reflow) never bounces.
+ */
+/* Dialogs arrive productively: a short rise with a slight scale-up, quick and straight, no gravity. */
+@keyframes vita-dialog-rise { from { opacity: 0; transform: translateY(0.5rem) scale(0.98) } }
+@keyframes vita-dialog-in {
+  0% { opacity: 0; transform: translateY(-1.5rem) scale(0.96); filter: blur(12px); animation-timing-function: cubic-bezier(0.5, 0, 1, 0.6) }
+  60% { opacity: 1; transform: translateY(0.3rem) scale(1); filter: blur(0); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1) }
+  100% { opacity: 1; transform: none; filter: none }
+}
+@keyframes vita-fall-in {
+  0% { opacity: 0; transform: translateY(-0.75rem) scale(0.98); filter: blur(8px); animation-timing-function: cubic-bezier(0.5, 0, 1, 0.6) }
+  60% { opacity: 1; transform: translateY(0.2rem); filter: blur(0); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1) }
+  100% { opacity: 1; transform: none; filter: none }
+}
+/* Gravity as a LAYER on the independent `translate` property, stacks on any enter that moves via transform. */
+@keyframes vita-gravity {
+  0% { translate: 0 -0.75rem; animation-timing-function: cubic-bezier(0.5, 0, 1, 0.6) }
+  60% { translate: 0 0.2rem; animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1) }
+  100% { translate: 0 0 }
+}
+@keyframes vita-ai-spin { to { --vita-ai-angle: 360deg } }
+@keyframes vita-focus-in { from { outline-color: transparent; outline-offset: 6px } }
+@keyframes vita-draw-in {
+  0% { stroke-dashoffset: 1; stroke-opacity: 1; fill-opacity: 0 }
+  60% { stroke-dashoffset: 0; stroke-opacity: 1; fill-opacity: 0 }
+  100% { stroke-dashoffset: 0; stroke-opacity: 0; fill-opacity: 1 }
+}
+@keyframes vita-draw-out {
+  0% { stroke-dashoffset: 0; stroke-opacity: 1; fill-opacity: 1 }
+  35% { stroke-dashoffset: 0; stroke-opacity: 1; fill-opacity: 0 }
+  100% { stroke-dashoffset: -1; stroke-opacity: 1; fill-opacity: 0 }
+}
+/* Modal exits (productive: quick, quiet): dismissed → falls with gravity and tilts; sent → slight dip, then out the top. */
+@keyframes vita-modal-fall {
+  0% { transform: none; opacity: 1 }
+  100% { transform: translateY(40vh) rotate(6deg); opacity: 0 }
+}
+@keyframes vita-modal-send {
+  0% { transform: none; opacity: 1 }
+  10% { transform: translateY(0.25rem); opacity: 1 }
+  100% { transform: translateY(-100vh) scale(0.97); opacity: 1 } /* no fade: it stays solid until it has left the viewport */
+}
+/* In-progress glyph: the pie advances a slice at a time, it moves to the next quarter, holds, moves on, and once
+   full it empties from its start and begins again. The icon never spins. (Each interval eases on its own.) */
+@keyframes vita-pie {
+  0% { stroke-dasharray: 0 100; stroke-dashoffset: 0 }
+  8%, 20% { stroke-dasharray: 25 100; stroke-dashoffset: 0 }
+  28%, 40% { stroke-dasharray: 50 100; stroke-dashoffset: 0 }
+  48%, 60% { stroke-dasharray: 75 100; stroke-dashoffset: 0 }
+  68%, 80% { stroke-dasharray: 100 100; stroke-dashoffset: 0 }
+  92%, 100% { stroke-dasharray: 100 100; stroke-dashoffset: -100 }
+}
+@keyframes vita-text-in-down { from { opacity: 0; transform: translateY(-0.55em); filter: blur(6px) } to { opacity: 1; transform: none; filter: blur(0) } }
+@keyframes vita-text-out-down { from { opacity: 1; transform: none; filter: blur(0) } to { opacity: 0; transform: translateY(0.55em); filter: blur(6px) } }
+/* A chip arriving (attachments, tokens): springs in from small and blurred. */
+/* A digit swapping (AnimatedNumber): old and new travel together, one line apart, like a conveyor, blurring
+   and fading as they leave/arrive, so no clipping window is needed. */
+@keyframes vita-digit-in-up { from { opacity: 0; transform: translateY(1em); filter: blur(3px) } }
+@keyframes vita-digit-out-up { to { opacity: 0; transform: translateY(-1em); filter: blur(3px) } }
+@keyframes vita-digit-in-down { from { opacity: 0; transform: translateY(-1em); filter: blur(3px) } }
+@keyframes vita-digit-out-down { to { opacity: 0; transform: translateY(1em); filter: blur(3px) } }
+@keyframes vita-chip-in { from { opacity: 0; transform: scale(0.6) translateY(0.25rem); filter: blur(4px) } }
+/* Canvas drift: a slow sideways sway that suggests the canvas goes on beyond the edges. */
+@keyframes vita-drift { from { translate: -3rem 0 } to { translate: 3rem 0 } }
+/* Calendar month change: the new month slides in, the old one slides out (direction follows navigation). */
+@keyframes vita-month-in-right { from { opacity: 0; transform: translateX(60%); filter: blur(4px) } }
+@keyframes vita-month-in-left { from { opacity: 0; transform: translateX(-60%); filter: blur(4px) } }
+@keyframes vita-month-out-left { to { opacity: 0; transform: translateX(-60%); filter: blur(4px) } }
+@keyframes vita-month-out-right { to { opacity: 0; transform: translateX(60%); filter: blur(4px) } }
+@keyframes vita-drop-in {
+  0% { opacity: 0; transform: translateY(-0.35rem); animation-timing-function: cubic-bezier(0.5, 0, 1, 0.6) }
+  60% { opacity: 1; transform: translateY(0.1rem); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1) }
+  100% { opacity: 1; transform: none }
+}
+@keyframes vita-banner-in { from { opacity: 0; transform: translateX(110%) scale(0.96); filter: blur(8px) } }
+@keyframes vita-banner-out { to { opacity: 0; transform: translateX(110%) scale(0.96); filter: blur(6px) } }
+/* Capsule: productive, a straight slide down from outside the viewport with a fade. No bounce. */
+@keyframes vita-island-in { from { opacity: 0; transform: translateY(calc(-100% - 2rem)) scale(0.96); filter: blur(8px) } }
+@keyframes vita-island-out { to { opacity: 0; transform: translateY(calc(-100% - 2rem)) scale(0.96); filter: blur(6px) } }
+@keyframes vita-rise-in { from { opacity: 0; transform: translateY(1.25rem); filter: blur(10px) } }
+@keyframes vita-sink-out { to { opacity: 0; transform: translateY(-0.5rem); filter: blur(4px) } }
+@keyframes vita-pulse { 50% { opacity: 0.55 } }
+@keyframes vita-status-dot { 0%, 100% { opacity: 0.25 } 40% { opacity: 1 } }
+@keyframes vita-status-turn { to { transform: rotate(360deg) } }
+@keyframes vita-status-breathe { 0%, 100% { opacity: 1; transform: scale(1) } 50% { opacity: 0.35; transform: scale(0.72) } }
+@keyframes vita-status-fill { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --animate-enter-scale: vita-fade-in var(--vita-duration-fast-02) linear;
+    --animate-enter-dialog: vita-fade-in var(--vita-duration-fast-02) linear;
+    --animate-focus-in: none;
+    --animate-exit-dialog: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-modal-fall: vita-fade-out var(--vita-duration-fast-02) linear;
+    --animate-modal-send: vita-fade-out var(--vita-duration-fast-02) linear;
+    --animate-exit-scale: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-enter-slide-up: vita-fade-in var(--vita-duration-fast-02) linear;
+    --animate-exit-slide-down: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-enter-panel-right: vita-fade-in var(--vita-duration-fast-02) linear;
+    --animate-enter-list: vita-soft-in var(--vita-duration-fast-02) linear;
+    --animate-enter-surface: vita-soft-in var(--vita-duration-fast-02) linear;
+    --animate-exit-list: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-exit-panel-right: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-enter-panel-left: vita-fade-in var(--vita-duration-fast-02) linear;
+    --animate-exit-panel-left: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-expand: none;
+    --animate-collapse: none;
+    --animate-shimmer: vita-pulse 2s linear infinite;
+    --animate-status-dot-1: none;
+    --animate-status-dot-2: none;
+    --animate-status-dot-3: none;
+    --animate-status-turn: none;
+    --animate-status-breathe: none;
+    --animate-status-breathe-late: none;
+    --animate-status-fill: none;
+    --animate-text-reveal: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-text-reveal-down: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-text-leave-down: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-glyph-in: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-glyph-out: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-drop-in: vita-fade-in var(--vita-duration-fast-02) linear;
+    --animate-enter-fall: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-chip-in: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-drift: none;
+    --animate-month-in-next: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-month-out-next: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-month-in-prev: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-month-out-prev: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-month-caption-in: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-month-caption-out: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-banner-in: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-banner-out: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-island-in: vita-fade-in var(--vita-duration-fast-02) linear both;
+    --animate-island-out: vita-fade-out var(--vita-duration-fast-02) linear both;
+    --animate-indeterminate: vita-pulse 1.5s linear infinite;
+  }
+}
+
+/* Ticker (Truncate mode="ticker"): a truncated line that, while its row is hovered or focused, waits a beat and
+   then glides at reading speed until its end is in view; it eases back when the pointer leaves. Only the
+   glide is a transition: the line's width swap (ellipsis to full text) happens inside the clipping box. */
+.vita-ticker { display: block; min-width: 0; overflow: hidden; }
+.vita-ticker > span {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  transition-property: transform;
+  transition-duration: var(--vita-duration-moderate-02);
+  transition-timing-function: var(--vita-ease-productive);
+}
+.vita-ticker[data-overflow]:hover > span,
+:is(a, button, [role="option"], [role="treeitem"]):is(:hover, :focus-visible) .vita-ticker[data-overflow] > span {
+  width: max-content; overflow: visible; text-overflow: clip;
+  transform: translateX(calc(-1 * var(--vita-ticker-shift)));
+  transition-duration: calc(var(--vita-ticker-time) * var(--vita-motion-scale));
+  transition-timing-function: linear;
+  transition-delay: var(--vita-duration-slow-01);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vita-ticker[data-overflow] > span { transform: none !important; width: auto !important; text-overflow: ellipsis !important; }
+}
+
+/* ------------------------------------------------------------------
+ * NOTHING SNAPS. Every visual property change transitions by default
+ * (productive), and sizes can animate to/from auto, so a component
+ * switching variant, size, state or theme MORPHS instead of jumping.
+ * Components only tune duration/easing; they never switch transitions off.
+ * ------------------------------------------------------------------ */
+:root { interpolate-size: allow-keywords; }
+
+@layer base {
+  :where(*, *::before, *::after) {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke,
+      box-shadow, opacity, transform, translate, scale, rotate, border-radius, width, height, min-height, max-height, max-width,
+      padding, margin, gap, font-size, line-height, letter-spacing, font-weight, outline-offset, outline-width,
+      grid-template-rows, grid-template-columns, filter, backdrop-filter, visibility, stroke-dashoffset, fill-opacity, stroke-opacity;
+    transition-behavior: allow-discrete;
+    transition-duration: var(--vita-duration-moderate-01);
+    transition-timing-function: var(--vita-ease-productive);
+  }
+  /* Text and glyph carriers only INHERIT their colour (a button's label, each animated letter, an icon's paths).
+     A transition on an inherited colour lags one step behind the parent at every level of nesting: a button
+     turning red had white text arrive three transitions later, blue on red in between. They follow the element
+     that sets the colour, in the same frame. A carrier that sets its own colour (text-success on a span) keeps it. */
+  :where(:is(span, svg, path, g, circle, rect, polygon, polyline, ellipse, line, use):not([class*="text-"])) {
+    transition-property: background-color, border-color, outline-color, text-decoration-color, box-shadow, opacity,
+      transform, translate, scale, rotate, border-radius, width, height, min-height, max-height, max-width, padding, margin,
+      gap, font-size, line-height, letter-spacing, font-weight, outline-offset, outline-width, grid-template-rows,
+      grid-template-columns, filter, backdrop-filter, visibility, stroke-dashoffset, fill-opacity, stroke-opacity;
+  }
+  /* Positioning layers are measured, not animated, the WRAPPER only. Everything inside a popover, menu or
+     listbox keeps full choreography (checkbox draws, toggles slide, icons swap). */
+  :where([data-radix-popper-content-wrapper], [data-radix-scroll-area-viewport]) {
+    transition-property: color, background-color, border-color, opacity, box-shadow;
+  }
+  /* The floating surface's own box is measured too (its width comes from the trigger after mount), so it never
+     grows from 0. Everything inside it keeps full choreography. */
+  :where([data-radix-popper-content-wrapper] > *) {
+    transition-property: color, background-color, border-color, opacity, box-shadow;
+  }
+}
+
+/* Booting (until fonts/layout settle) and global appearance swaps: no per-element transitions. */
+@layer base {
+  :root:is([data-vita-booting], [data-vita-swapping]),
+  :root:is([data-vita-booting], [data-vita-swapping]) :where(*, *::before, *::after) { transition: none !important; }
+}
+/* An appearance swap (theme, preset, tint) is ONE cross-fade of the page, the exception to the rule below. */
+:root[data-vita-swapping]::view-transition-old(root) { display: block; animation: vita-fade-out var(--vita-duration-moderate-02) var(--vita-ease-productive) both; }
+:root[data-vita-swapping]::view-transition-new(root) { animation: vita-fade-in var(--vita-duration-moderate-02) var(--vita-ease-productive) both; }
+
+/* View transitions: element morphs only (named elements glide); the page itself never cross-fades as a whole. */
+::view-transition-old(root) { display: none; }
+::view-transition-new(root) { animation: none; }
+::view-transition-group(*) { animation-duration: var(--vita-duration-moderate-02); animation-timing-function: var(--vita-ease-expressive); }
+
+@media (prefers-reduced-motion: reduce) {
+  @layer base {
+    :where(*, *::before, *::after) {
+      transition-property: color, background-color, border-color, outline-color, opacity, box-shadow;
+      transition-duration: var(--vita-duration-fast-02);
+    }
+  }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 1ms; }
+}
+
+/* ------------------------------------------------------------------
+ * GLOW: a decorative callout's ambient light. Big, ultra-light circles in Sofia's water, on the LEFT only,
+ * drifting slowly. Pre-blurred radial gradients (never a filter) that only move: nothing is repainted per frame.
+ * Paused off-screen (data-paused, set by an IntersectionObserver) and still under reduced motion.
+ * ------------------------------------------------------------------ */
+@keyframes vita-drift-1 { 50% { transform: translate(1.25rem, 0.75rem) scale(1.08) } }
+@keyframes vita-drift-2 { 50% { transform: translate(-0.75rem, -1rem) scale(0.94) } }
+@keyframes vita-drift-3 { 50% { transform: translate(1rem, -0.5rem) scale(1.05) } }
+.vita-glow { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; border-radius: inherit; corner-shape: inherit; }
+.vita-glow > span {
+  position: absolute; width: 14rem; height: 14rem; border-radius: 9999px; opacity: 0.14;
+  background: radial-gradient(circle, var(--_glow) 0%, transparent 68%);
+  animation: var(--_drift) ease-in-out infinite;
+}
+/* The water's own depths (the edge, a hand's depth, the turquoise, the deep), so the glow reads as light on water. */
+.vita-glow > span:nth-child(1) { --_glow: var(--vita-ai-foam); --_drift: vita-drift-1 14s; left: -6rem; top: -7rem; }
+.vita-glow > span:nth-child(2) { --_glow: var(--vita-ai-shallow); --_drift: vita-drift-2 17s; left: -1rem; top: -4rem; }
+.vita-glow > span:nth-child(3) { --_glow: var(--vita-ai-water); --_drift: vita-drift-3 20s; left: -4rem; bottom: -7rem; }
+.vita-glow > span:nth-child(4) { --_glow: var(--vita-ai-deep); --_drift: vita-drift-1 23s reverse; left: -9rem; top: -2rem; }
+.vita-glow[data-paused] > span { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .vita-glow > span { animation: none; } }
