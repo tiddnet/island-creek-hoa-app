@@ -1,0 +1,41 @@
+/*
+ * VITA THEME KNOBS
+ * ------------------------------------------------------------------
+ * This is the ONLY file a team edits to personalise Vita end to end.
+ * Every semantic token (colors, radii, control heights, type ramp,
+ * motion) is derived from these variables in tokens.css.
+ *
+ * Rules
+ *  - Change values here, never in components.
+ *  - Keep hues in degrees (0–360) and chroma in OKLCH units (0–0.37).
+ *  - Run the playground (`pnpm dev`) → "Theme" panel to tune live and copy the result.
+ */
+:root {
+  /* 1. COLOR ------------------------------------------------------ */
+  --vita-brand-hue: 205;        /* primary/interactive hue          */
+  --vita-brand-chroma: 0.10;    /* 0 = monochrome brand, 0.25 = vivid */
+  --vita-neutral-hue: 205;       /* tint of greys (use brand hue for harmony) */
+  --vita-neutral-chroma: 0.01;     /* 0 = pure grey (default), 0.02 = clearly tinted */
+  --vita-warmth: 0;             /* the screen's white point: -1 cool · 0 neutral (default) · 1 warm */
+  --vita-hue-success: 147.4;
+  --vita-hue-warning: 50;   
+  --vita-hue-error: 28.7;
+  --vita-hue-info: 205;
+
+  /* 2. SHAPE ------------------------------------------------------ */
+  --vita-radius: 0.75rem;        /* 0 = square · 0.5rem = default · 0.75rem = soft */
+
+  /* 3. DENSITY ---------------------------------------------------- */
+  --vita-density: 1.1;            /* desktop-settings density: 0.8 compact · 1 default · 1.2 comfortable/touch, scales controls AND every padding/gap */
+
+  /* 4. TYPOGRAPHY ------------------------------------------------- */
+  --vita-font-sans: "Google Sans Flex Variable", "Google Sans Flex", system-ui, sans-serif;  /* everything */
+  --vita-font-display: var(--vita-font-sans);
+  --vita-font-mono: "Google Sans Code Variable", "Google Sans Code", ui-monospace, monospace; /* code */
+  --vita-font-numeric: var(--vita-font-mono);  /* numbers & numeric values (tables, metrics, counters) */
+  --vita-type-base: 1rem;  /* body size. 0.8125rem (13px) desktop product UI · 1rem (16px) content/marketing */
+  --vita-type-ratio: 1.2;       /* modular scale. 1.125 tight · 1.2 default (balanced) · 1.25 expressive */
+
+  /* 5. MOTION ----------------------------------------------------- */
+  --vita-motion-scale: 1;       /* multiplies every duration. 0 disables motion, 1.25 calmer */
+}

@@ -1,6 +1,6 @@
 # Island Creek HOA — live tools
 
-Static site (GitHub Pages) + Firestore backend for two Island Creek HOA
+Static site (React + Vite, GitHub Pages) + Firestore backend for two Island Creek HOA
 tools: a read-only owner directory and a live, multi-device meeting
 roll-call/quorum tracker.
 
@@ -18,13 +18,18 @@ two-repo split exists, and the planned auth approach.
 ## Layout
 
 ```
-index.html         Read-only owner/house directory.
-roll-call.html      Live, shared meeting attendance + quorum tally.
-css/style.css       Shared styling for both pages.
-js/config.js        Firebase project config (safe to commit -- see below).
-js/firebase-init.js Initializes the Firebase app + Firestore client.
-js/directory.js     Loads and renders the roster (index.html).
-js/roll-call.js     Loads the roster, then live-syncs today's meeting doc.
+index.html          Directory page entry (mounts src/directory).
+roll-call.html      Roll-call page entry (mounts src/roll-call).
+src/directory/      Read-only owner/house directory.
+src/roll-call/      Live, shared meeting attendance, quorum, motions, notes.
+src/lib/firebase.ts Firebase project config + client (safe to commit -- see below).
+src/lib/meeting.ts  Firestore reads/writes and live listener hooks.
+src/shared/         Small pieces shared by both pages (site navigation).
+src/components/vita, src/styles/vita   Vita design system (generated; do not edit,
+                    run `npm run vita:update`). Product files live in vita/.
+.github/workflows/deploy.yml   Build, audit, deploy to GitHub Pages.
+docs/adr/           Decision records (start with 0001).
+docs/vita-feedback.md   Running notes on the Vita design system pilot.
 firestore.rules     Security rules -- paste into Firebase Console -> Rules.
 scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
                      from a LOCAL, PRIVATE file -- never commit real data here.
@@ -33,7 +38,8 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
 ## Data model (Firestore)
 
 - **`roster/{slug}`** — one doc per lot: `address`, `owner`, `house`,
-  `order` (north-to-south sort index). Seeded/updated via
+  `order` (north-to-south sort index), `verifiedOn` (date the lot list was
+  checked against Dare County records, shown on both pages). Seeded/updated via
   `scripts/seed_roster.py`, not edited from the app.
 - **`meetings/{YYYY-MM-DD}`** — one doc per calendar day (device-clock
   date, not editable in the UI): `checked` (map of address -> bool),
@@ -44,7 +50,7 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
 
 ## Is my Firebase config a secret?
 
-No. `js/config.js`'s `apiKey` etc. identify the project to Firebase's client
+No. `src/lib/firebase.ts`'s `apiKey` etc. identify the project to Firebase's client
 SDK — they don't grant access on their own (this is explicitly documented
 Firebase behavior). **Actual access control is `firestore.rules`.** Don't
 add secrets (service account keys, admin credentials) to this repo; there
@@ -58,8 +64,12 @@ re-run:
 
 ```bash
 python3 scripts/seed_roster.py --project-id island-creek-hoa \
-    --source ~/git/island-creek-hoa/data/directory.json
+    --source ~/git/island-creek-hoa/data/directory.json \
+    --verified-on YYYY-MM-DD
 ```
+
+`--verified-on` is required: it is the date you verified the list, not the
+date you ran the script.
 
 This overwrites all 16 `roster` docs from that file. It does not touch
 `meetings`.
@@ -75,14 +85,20 @@ more than one real user).
 
 ## Local development
 
-Any static file server works (ES modules need `http://`, not `file://`):
-
 ```bash
-python3 -m http.server 8791
-# then open http://localhost:8791/index.html
+npm ci
+npm run dev        # http://localhost:5173/island-creek-hoa-app/
+npm run build      # typecheck + production build into dist/
+npm run vita:audit # design-system audit (also runs in CI)
 ```
+
+In dev only, `roll-call.html?date=YYYY-MM-DD` points the page at a different
+meeting doc. Use a far-future date (for example 2099-01-01) to test writes,
+then delete that doc. Production builds ignore the parameter.
 
 ## Deploying
 
-Push to `main` on GitHub with **Settings -> Pages -> Deploy from branch:
-main / (root)** enabled. No build step -- it's plain HTML/CSS/JS.
+`.github/workflows/deploy.yml` builds, runs the audit, and publishes `dist/`
+to GitHub Pages on every push to `main`. Pull requests run build + audit only.
+Requires **Settings -> Pages -> Source: GitHub Actions** (a one-time repo
+setting; until it is switched, Pages keeps serving the branch root).

@@ -1,0 +1,296 @@
+/*
+ * VITA SEMANTIC TOKENS, derived from theme.css knobs. Do not hand-edit per product.
+ * Naming: background/foreground pairs + layers, support and focus families.
+ *
+ *   surfaces     background · layer-1..3 · raised · field · overlay
+ *   text         foreground · muted-foreground · helper · placeholder · disabled-foreground
+ *   interactive  primary(+hover/active/foreground/subtle) · secondary · link · focus
+ *   state        hover · active · selected · selected-foreground
+ *   support      success · warning · error · info (+ -subtle, -foreground)
+ *   lines        border-subtle · border · border-strong · border-field
+ */
+/* Warmth: the screen's colour temperature, like a display's warm setting. `--vita-warmth` (theme knob, -1 cool to 1
+   warm) plus the weather's lean (useWeatherTint) set the light of ONE layer multiplied over everything (vita.css,
+   syncWarmth), so every colour keeps its hue: whites turn cream or icy, blacks stay black. The greys themselves keep the neutral knobs.
+   Applied through swapAppearance, so it cross-fades once. */
+@property --vita-warmth { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --vita-weather-warmth { syntax: "<number>"; inherits: true; initial-value: 0; }
+:root {
+  --_nh: var(--vita-neutral-hue);
+  --_nc: var(--vita-neutral-chroma);
+  /* Floating-layer neutrals: the same greys (warmth is the white point's job, not theirs). */
+  --_eh: var(--vita-neutral-hue);
+  --_ec: var(--vita-neutral-chroma);
+  /* Shadows take the floating layers' grey, so a tinted grey never casts a plain black shadow. */
+  --_shadow: 0.2 calc(var(--_ec) * 3) var(--_eh);
+  --_bh: var(--vita-brand-hue);
+  --_bc: var(--vita-brand-chroma);
+  --_hs: var(--vita-hue-success);
+  --_hw: var(--vita-hue-warning);
+  --_he: var(--vita-hue-error);
+  --_hi: var(--vita-hue-info);
+
+  color-scheme: light;
+
+  /* surfaces, grouped layering: white canvas, soft grey layers */
+  --vita-background: oklch(0.988 var(--_nc) var(--_nh)); /* the lightest grey, pure white glares */
+  --vita-layer-1: oklch(0.972 var(--_nc) var(--_nh)); /* cards: a soft step off the page */
+  --vita-layer-2: oklch(0.923 var(--_nc) var(--_nh));
+  --vita-layer-3: oklch(0.862 var(--_nc) var(--_nh));
+  --vita-raised: oklch(1 0 0);
+  /* Floating layers (glass): raised, carrying the weather tint. */
+  --vita-elevated: oklch(0.995 var(--_ec) var(--_eh));
+  --vita-glass-lift: 1.03; /* a whisper of brightening, more would bleach the page behind to flat white */
+  /* Fields: white at low opacity, so the surface they sit on (a card, a panel, glass) shows through softly. */
+  --vita-field: oklch(1 0 0 / 0.55);
+  --vita-overlay: oklch(0 0 0 / 0.4);
+  --vita-inverse: oklch(0.232 var(--_nc) var(--_nh));
+  --vita-inverse-foreground: oklch(0.971 var(--_nc) var(--_nh));
+
+  /* text */
+  --vita-foreground: oklch(0.232 var(--_nc) var(--_nh));
+  --vita-muted-foreground: oklch(0.5 var(--_nc) var(--_nh)); /* ≥ 4.5:1 on layer-2 (grey pills, tabs), not only on white */
+  --vita-helper: oklch(0.5 var(--_nc) var(--_nh));
+  --vita-placeholder: oklch(0.622 var(--_nc) var(--_nh));
+  --vita-disabled-foreground: oklch(0.752 var(--_nc) var(--_nh));
+
+  /* lines */
+  --vita-border-subtle: oklch(0.923 var(--_nc) var(--_nh));
+  --vita-border: oklch(0.827 var(--_nc) var(--_nh));
+  --vita-border-strong: oklch(0.648 var(--_nc) var(--_nh));
+  --vita-border-field: var(--vita-border); /* soft at rest; hover strengthens to border-strong, focus adds the ring; increased contrast keeps a ≥3:1 field border */
+  /* divider: the alt border for lines INSIDE a container (row separators). Translucent, so it stays soft on any layer. */
+  --vita-divider: color-mix(in oklab, var(--vita-foreground) 5%, transparent);
+
+  /* interactive */
+  --vita-primary: oklch(0.603 var(--_bc) var(--_bh));
+  --vita-primary-hover: oklch(0.55 var(--_bc) var(--_bh));
+  --vita-primary-active: oklch(0.5 var(--_bc) var(--_bh));
+  --vita-primary-foreground: oklch(1 0 0);
+  --vita-primary-subtle: color-mix(in oklab, var(--vita-primary) 12%, var(--vita-background));
+  /* Secondary button: the primary colour at its lowest strength, a faint primary wash with primary text
+     (the link tone of the primary hue: the same blue, tuned to pass AA on the wash). */
+  --vita-secondary: color-mix(in oklab, var(--vita-primary) 10%, transparent);
+  --vita-secondary-hover: color-mix(in oklab, var(--vita-primary) 16%, transparent);
+  --vita-secondary-foreground: var(--vita-link);
+  --vita-link: oklch(0.522 calc(var(--_bc) * 0.81) var(--_bh));
+  --vita-link-visited: oklch(0.529 0.191 calc(var(--_bh) + 21));
+  --vita-focus: oklch(0.603 var(--_bc) var(--_bh));
+  /* focus ring colour, follows the element's meaning: components set it to error/warning when invalid/danger */
+  --vita-ring: var(--vita-focus);
+  --vita-focus-inset: oklch(1 0 0);
+
+  /* state washes, work on any layer */
+  --vita-hover: color-mix(in oklab, oklch(0.55 0.02 var(--_nh)) 10%, transparent);
+  --vita-active: color-mix(in oklab, oklch(0.55 0.02 var(--_nh)) 18%, transparent);
+  --vita-selected: var(--vita-primary-subtle);
+  --vita-selected-foreground: oklch(0.464 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+  --vita-skeleton: oklch(0.923 var(--_nc) var(--_nh));
+  /* icon placeholder tile, translucent, so it reads on any layer */
+  --vita-icon-surface: color-mix(in oklab, oklch(0 0 0) 5%, transparent); /* tint: a faint dark wash, super-light grey on white */
+  --vita-icon-surface-solid: oklch(1 0 0); /* solid: a white tile, for icons inside grey list groups */
+
+  /* support, system green, orange, red, blue */
+  --vita-success: oklch(0.73 0.194 var(--_hs));
+  --vita-success-subtle: color-mix(in oklab, var(--vita-success) 14%, var(--vita-background));
+  --vita-success-foreground: oklch(0.558 0.146 var(--_hs));
+  --vita-warning: oklch(0.72 0.19 var(--_hw)); /* orange */
+  --vita-warning-subtle: color-mix(in oklab, var(--vita-warning) 16%, var(--vita-background));
+  --vita-warning-foreground: oklch(0.55 0.16 var(--_hw)); /* burnt orange text, never drifts to red */
+  --vita-error: oklch(0.654 0.232 var(--_he));
+  --vita-error-subtle: color-mix(in oklab, var(--vita-error) 12%, var(--vita-background));
+  --vita-error-foreground: oklch(0.553 0.225 var(--_he));
+  --vita-error-hover: oklch(0.6 0.232 var(--_he));
+  --vita-info: oklch(0.603 0.218 var(--_hi));
+  --vita-info-subtle: color-mix(in oklab, var(--vita-info) 12%, var(--vita-background));
+  --vita-info-foreground: oklch(0.464 0.242 calc(var(--_hi) + 6));
+
+  /* AI: Sofia is water (docs/decisions/sofia-is-water.md). One lagoon read by depth, the only gradient in the
+     system: the water's edge over white sand, a hand's depth, the turquoise, and the blue where the floor drops.
+     Not a hue sweep: every stop is the same water, lighter where it is thin and bluer where it is deep. */
+  --vita-ai-foam: oklch(0.962 0.028 198);
+  --vita-ai-shallow: oklch(0.882 0.088 190);
+  --vita-ai-water: oklch(0.772 0.138 193);
+  --vita-ai-deep: oklch(0.568 0.128 224);
+  /* AI words ("Drafted by …"): the deep water, dark enough to read on the page (≥ 4.5:1 on white). */
+  --vita-ai-foreground: oklch(0.485 0.112 216);
+  --vita-ai-from: var(--vita-ai-shallow);
+  --vita-ai-to: var(--vita-ai-deep);
+  /* The ring: from the edge down to the deep and back, so a conic sweep reads as light moving over water. */
+  --vita-ai-spectrum: var(--vita-ai-foam), var(--vita-ai-shallow), var(--vita-ai-water), var(--vita-ai-deep),
+    var(--vita-ai-water), var(--vita-ai-shallow), var(--vita-ai-foam);
+  --vita-ai-subtle: color-mix(in oklab, var(--vita-ai-water) 8%, var(--vita-background));
+
+  /* elevation: soft, layered, never harsh */
+  --vita-shadow-raised: 0 1px 2px oklch(var(--_shadow) / 0.05), 0 1px 3px oklch(var(--_shadow) / 0.07);
+  /* Large shadows are LAYERED (blur doubles, opacity tapers) so the falloff melts away, no visible edge where it ends. */
+  --vita-shadow-floating: 0 1px 2px oklch(var(--_shadow) / 0.040), 0 2px 4px oklch(var(--_shadow) / 0.040), 0 4px 8px oklch(var(--_shadow) / 0.040), 0 8px 16px oklch(var(--_shadow) / 0.040), 0 16px 32px oklch(var(--_shadow) / 0.035), 0 24px 64px oklch(var(--_shadow) / 0.030), 0 32px 96px oklch(var(--_shadow) / 0.020);
+  --vita-shadow-overlay: 0 1px 2px oklch(var(--_shadow) / 0.030), 0 2px 4px oklch(var(--_shadow) / 0.030), 0 4px 8px oklch(var(--_shadow) / 0.035), 0 8px 16px oklch(var(--_shadow) / 0.040), 0 16px 32px oklch(var(--_shadow) / 0.045), 0 32px 64px oklch(var(--_shadow) / 0.050), 0 48px 120px oklch(var(--_shadow) / 0.050);
+}
+
+:root.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --vita-background: oklch(0 0 0);
+  --vita-layer-1: oklch(0.227 var(--_nc) var(--_nh));
+  --vita-layer-2: oklch(0.294 var(--_nc) var(--_nh));
+  --vita-layer-3: oklch(0.349 var(--_nc) var(--_nh));
+  --vita-raised: oklch(0.227 var(--_nc) var(--_nh));
+  --vita-elevated: oklch(0.227 var(--_ec) var(--_eh));
+  --vita-glass-lift: 1;
+  --vita-field: oklch(1 0 0 / 0.06);
+  --vita-overlay: oklch(0 0 0 / 0.6);
+  --vita-inverse: oklch(0.971 var(--_nc) var(--_nh));
+  --vita-inverse-foreground: oklch(0.232 var(--_nc) var(--_nh));
+
+  --vita-foreground: oklch(0.971 var(--_nc) var(--_nh));
+  --vita-muted-foreground: oklch(0.681 var(--_nc) var(--_nh));
+  --vita-helper: oklch(0.681 var(--_nc) var(--_nh));
+  --vita-placeholder: oklch(0.501 var(--_nc) var(--_nh));
+  --vita-disabled-foreground: oklch(0.402 var(--_nc) var(--_nh));
+
+  --vita-border-subtle: oklch(0.294 var(--_nc) var(--_nh));
+  --vita-border: oklch(0.341 var(--_nc) var(--_nh));
+  --vita-border-strong: oklch(0.648 var(--_nc) var(--_nh));
+  --vita-border-field: oklch(0.42 var(--_nc) var(--_nh));
+  --vita-divider: color-mix(in oklab, var(--vita-foreground) 7%, transparent);
+
+  --vita-primary: oklch(0.624 calc(var(--_bc) * 0.945) calc(var(--_bh) - 2));
+  --vita-primary-hover: oklch(0.685 calc(var(--_bc) * 0.78) calc(var(--_bh) - 4));
+  --vita-primary-active: oklch(0.56 var(--_bc) var(--_bh));
+  --vita-primary-subtle: color-mix(in oklab, var(--vita-primary) 22%, var(--vita-background));
+  --vita-secondary: color-mix(in oklab, var(--vita-primary) 16%, transparent);
+  --vita-secondary-hover: color-mix(in oklab, var(--vita-primary) 22%, transparent);
+  --vita-link: oklch(0.669 calc(var(--_bc) * 0.83) calc(var(--_bh) - 6));
+  --vita-link-visited: oklch(0.6 0.19 calc(var(--_bh) + 21));
+  --vita-focus: oklch(0.624 calc(var(--_bc) * 0.945) calc(var(--_bh) - 2));
+  --vita-focus-inset: oklch(0 0 0);
+
+  --vita-hover: color-mix(in oklab, oklch(0.75 0.02 var(--_nh)) 14%, transparent);
+  --vita-active: color-mix(in oklab, oklch(0.75 0.02 var(--_nh)) 22%, transparent);
+  --vita-selected-foreground: oklch(0.685 calc(var(--_bc) * 0.78) calc(var(--_bh) - 4));
+  --vita-skeleton: oklch(0.294 var(--_nc) var(--_nh));
+  --vita-icon-surface: color-mix(in oklab, oklch(1 0 0) 10%, transparent);
+  --vita-icon-surface-solid: color-mix(in oklab, oklch(1 0 0) 14%, transparent);
+
+  --vita-success: oklch(0.756 0.208 var(--_hs));
+  --vita-success-subtle: color-mix(in oklab, var(--vita-success) 18%, var(--vita-background));
+  --vita-success-foreground: oklch(0.782 0.218 var(--_hs));
+  --vita-warning: oklch(0.76 0.18 var(--_hw));
+  --vita-warning-subtle: color-mix(in oklab, var(--vita-warning) 18%, var(--vita-background));
+  --vita-warning-foreground: oklch(0.8 0.15 var(--_hw));
+  --vita-error: oklch(0.663 0.224 var(--_he));
+  --vita-error-subtle: color-mix(in oklab, var(--vita-error) 18%, var(--vita-background));
+  --vita-error-foreground: oklch(0.707 0.185 calc(var(--_he) - 3));
+  --vita-error-hover: oklch(0.707 0.2 var(--_he));
+  --vita-info: oklch(0.624 0.206 calc(var(--_hi) - 2));
+  --vita-info-subtle: color-mix(in oklab, var(--vita-info) 18%, var(--vita-background));
+  --vita-info-foreground: oklch(0.685 0.17 calc(var(--_hi) - 4));
+
+  /* Water at night glows a step brighter, so the deep never sinks into the black page. */
+  --vita-ai-foam: oklch(0.975 0.022 198);
+  --vita-ai-shallow: oklch(0.9 0.085 190);
+  --vita-ai-water: oklch(0.8 0.14 193);
+  --vita-ai-deep: oklch(0.63 0.13 222);
+  --vita-ai-foreground: oklch(0.82 0.105 196);
+
+  --_shadow: 0.1 calc(var(--_ec) * 3) var(--_eh); /* deeper than the dark page, still tinted */
+  --vita-shadow-raised: 0 1px 2px oklch(var(--_shadow) / 0.5);
+  --vita-shadow-floating: 0 1px 2px oklch(var(--_shadow) / 0.160), 0 2px 4px oklch(var(--_shadow) / 0.160), 0 4px 8px oklch(var(--_shadow) / 0.160), 0 8px 16px oklch(var(--_shadow) / 0.160), 0 16px 32px oklch(var(--_shadow) / 0.140), 0 24px 64px oklch(var(--_shadow) / 0.120), 0 32px 96px oklch(var(--_shadow) / 0.080), 0 0 0 1px oklch(1 0 0 / 0.08);
+  --vita-shadow-overlay: 0 1px 2px oklch(var(--_shadow) / 0.108), 0 2px 4px oklch(var(--_shadow) / 0.108), 0 4px 8px oklch(var(--_shadow) / 0.126), 0 8px 16px oklch(var(--_shadow) / 0.144), 0 16px 32px oklch(var(--_shadow) / 0.162), 0 32px 64px oklch(var(--_shadow) / 0.180), 0 48px 120px oklch(var(--_shadow) / 0.180), 0 0 0 1px oklch(1 0 0 / 0.1);
+}
+
+/* Increased contrast, follows the OS setting, or force it with data-vita-contrast="high". */
+@media (prefers-contrast: more) {
+  :root:not([data-vita-contrast="standard"]) {
+    --vita-primary: oklch(0.464 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+    --vita-primary-hover: oklch(0.42 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+    --vita-link: oklch(0.464 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+    --vita-focus: oklch(0.464 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+    --vita-error: oklch(0.553 0.225 var(--_he));
+    --vita-success: oklch(0.558 0.146 var(--_hs));
+    --vita-muted-foreground: oklch(0.45 var(--_nc) var(--_nh));
+    --vita-helper: oklch(0.45 var(--_nc) var(--_nh));
+    --vita-border: oklch(0.648 var(--_nc) var(--_nh));
+    --vita-border-field: oklch(0.45 var(--_nc) var(--_nh));
+    --vita-divider: color-mix(in oklab, var(--vita-foreground) 28%, transparent);
+    --vita-ai-foreground: oklch(0.42 0.1 218);
+  }
+}
+:root[data-vita-contrast="high"] {
+  --vita-primary: oklch(0.464 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+  --vita-primary-hover: oklch(0.42 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+  --vita-link: oklch(0.464 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+  --vita-focus: oklch(0.464 calc(var(--_bc) * 1.1) calc(var(--_bh) + 6));
+  --vita-error: oklch(0.553 0.225 var(--_he));
+  --vita-success: oklch(0.558 0.146 var(--_hs));
+  --vita-muted-foreground: oklch(0.45 var(--_nc) var(--_nh));
+  --vita-helper: oklch(0.45 var(--_nc) var(--_nh));
+  --vita-border: oklch(0.648 var(--_nc) var(--_nh));
+  --vita-border-field: oklch(0.45 var(--_nc) var(--_nh));
+  --vita-ai-foreground: oklch(0.42 0.1 218);
+}
+
+/* Derived scales ------------------------------------------------------------ */
+:root {
+  /* The EFFECTIVE density and type base: the knobs, floored on touch (below). Everything derived reads these. */
+  --_d: var(--vita-density);
+  --_t: var(--vita-type-base);
+
+  /* radius */
+  --vita-radius-sm: calc(var(--vita-radius) * 0.5);
+  --vita-radius-md: var(--vita-radius);
+  --vita-radius-lg: calc(var(--vita-radius) * 1.5);
+  --vita-radius-xl: calc(var(--vita-radius) * 2);
+
+  /* density-driven control sizes, desktop-native density (xs 20 · sm 24 · md 28 · lg 32 · xl 36) */
+  --vita-control-xs: calc(1.25rem * var(--_d));
+  --vita-control-sm: calc(1.5rem * var(--_d));
+  --vita-control-md: calc(1.75rem * var(--_d));
+  --vita-control-lg: calc(2rem * var(--_d));
+  --vita-control-xl: calc(2.25rem * var(--_d));
+  --vita-inset-sm: calc(0.375rem * var(--_d));
+  --vita-inset: calc(0.5rem * var(--_d));
+  --vita-inset-lg: calc(0.75rem * var(--_d));
+  /* fields hold a floating label, so they are a step taller (sm 36 · md 40 · lg 44) */
+  --vita-field-sm: calc(2.25rem * var(--_d));
+  --vita-field-md: calc(2.5rem * var(--_d));
+  --vita-field-lg: calc(2.75rem * var(--_d));
+
+  /* type ramp: base × ratio^n, ratio 1.2 on 13px gives 11 · 13 · 16 · 19 · 22 · 27 · 32 */
+  --_r: var(--vita-type-ratio);
+  --vita-text-caption: calc(var(--_t) * pow(var(--_r), -1));
+  --vita-text-footnote: calc(var(--_t) * pow(var(--_r), -0.5));
+  --vita-text-body: var(--_t);
+  --vita-text-body-lg: calc(var(--_t) * pow(var(--_r), 0.75));
+  --vita-text-headline: calc(var(--_t) * var(--_r));
+  --vita-text-title-3: calc(var(--_t) * pow(var(--_r), 2));
+  --vita-text-title-2: calc(var(--_t) * pow(var(--_r), 3));
+  --vita-text-title-1: calc(var(--_t) * pow(var(--_r), 4));
+  --vita-text-large-title: calc(var(--_t) * pow(var(--_r), 5));
+  --vita-text-display: calc(var(--_t) * pow(var(--_r), 7));
+}
+
+/*
+ * TOUCH, a finger, not a pointer (phones, tablets). The knobs stay the team's, but two of them gain a floor:
+ *   density ≥ 1.1   controls, fields and insets grow a tenth (field md lands on 44px, the finger's size)
+ *   type ≥ 16px     body text, and every field with it: iOS zooms the whole page into any field set below 16px
+ * Teams asking for more (a 1.2 density, a larger base) keep it; max() only ever raises.
+ */
+@media (pointer: coarse) {
+  :root {
+    --_d: max(var(--vita-density), 1.1);
+    --_t: max(var(--vita-type-base), 1rem);
+  }
+}
+
+/*
+ * NARROW SCREENS (phones): the type scale tightens, so headings stay in proportion to a 390px screen instead of the
+ * desktop's. Ratio ≤ 1.15: a phone's display is ~40px, not ~57px; titles read as titles without shouting.
+ */
+@media (max-width: 40rem) {
+  :root {
+    --_r: min(var(--vita-type-ratio), 1.15);
+  }
+}

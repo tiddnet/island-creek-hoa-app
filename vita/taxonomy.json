@@ -1,0 +1,115 @@
+{
+  "$comment": "Island Creek HOA taxonomy. Maintained with the vita-personae skill.",
+  "product": "Island Creek HOA",
+  "personae": [
+    "board-member"
+  ],
+  "objects": {
+    "lot": {
+      "singular": "lot",
+      "plural": "lots",
+      "definition": "One of the 16 houses in the community.",
+      "icon": "Home"
+    },
+    "owner": {
+      "singular": "owner",
+      "plural": "owners",
+      "definition": "The person or people who own a lot.",
+      "icon": "User"
+    },
+    "meeting": {
+      "singular": "meeting",
+      "plural": "meetings",
+      "definition": "One board meeting, recorded by its date.",
+      "icon": "Calendar"
+    },
+    "motion": {
+      "singular": "motion",
+      "plural": "motions",
+      "definition": "A proposal the lots vote on during a meeting.",
+      "icon": "Document"
+    },
+    "vote": {
+      "singular": "vote",
+      "plural": "votes",
+      "definition": "A lot's yes, no or abstain on a motion.",
+      "icon": "Task"
+    },
+    "quorum": {
+      "singular": "quorum",
+      "plural": "quorums",
+      "definition": "The number of lots that must be present for decisions to count.",
+      "icon": "UserMultiple"
+    },
+    "notes": {
+      "singular": "notes",
+      "plural": "notes",
+      "definition": "Shared meeting notes, saved automatically.",
+      "icon": "Notebook"
+    }
+  },
+  "actions": {
+    "mark-present": {
+      "label": "Mark present",
+      "icon": "Checkmark",
+      "variant": "secondary",
+      "confirm": false,
+      "undo": true
+    },
+    "add-motion": {
+      "label": "Add motion",
+      "icon": "Add",
+      "variant": "primary",
+      "confirm": false
+    },
+    "edit": {
+      "label": "Edit",
+      "icon": "Edit",
+      "variant": "ghost",
+      "confirm": false
+    },
+    "delete": {
+      "label": "Delete {object}",
+      "icon": "TrashCan",
+      "variant": "danger",
+      "confirm": true
+    }
+  },
+  "statuses": {
+    "quorum": {
+      "Quorum met": "success",
+      "Quorum not met": "warning"
+    },
+    "vote": {
+      "Yes": "success",
+      "No": "error",
+      "Abstain": "draft",
+      "Not voted": "pending"
+    },
+    "notes": {
+      "Saving": "in-progress",
+      "Saved": "success"
+    }
+  },
+  "avoid": {
+    "Submit": "a verb + object, e.g. \"Add motion\"",
+    "Oops": "say what happened and how to fix it",
+    "Successfully": "(remove, success is implied)",
+    "Check in": "Mark present",
+    "Sign in": "Log in",
+    "Sign out": "Log out"
+  },
+  "voice": {
+    "rules": [
+      "Sentence case",
+      "Front-load the key word",
+      "Numerals for numbers",
+      "No blame",
+      "No 'please', 'simply', 'just'",
+      "Plain and neutral"
+    ],
+    "personae": {
+      "board-member": "Plain and neutral. Short and factual, e.g. \"9 of 16 lots present. Quorum met.\""
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "componentsDir": "src/components/vita",
+  "stylesDir": "src/styles/vita",
+  "componentsAlias": "@/components/vita",
+  "taxonomy": "vita/taxonomy.json",
+  "audit": {
+    "include": [
+      "src"
+    ],
+    "exclude": [
+      "src/components/vita",
+      "src/styles/vita"
+    ]
+  }
+}

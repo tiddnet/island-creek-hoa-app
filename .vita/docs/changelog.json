@@ -1,0 +1,485 @@
+{
+  "latest": "v0.2.0",
+  "entries": [
+    {
+      "id": "d3e3a40",
+      "date": "2026-10-03",
+      "title": "AI label in a surface: Sofia at md (24), the size that reads beside text (#9)",
+      "text": "Inside an AI surface (Suggested reply and every drafted block) the label's Sofia draws at md instead of sm; -my-1 keeps the title row the height of its text.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "e47a17b",
+      "date": "2026-10-03",
+      "title": "Inception stage, nav and layout, a live homepage, morphing icons (#10)",
+      "text": "* Inception: Vita's stage explains itself; the header caps at 1024px; the canvas hugs its cards",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "272089c",
+      "date": "2026-10-03",
+      "title": "Phone polish: full-width menu over a full dim, steppers that hold, calendar height glides (#8)",
+      "text": "Menu sheet: full width on a phone (inset like the header); the dim covers the whole window, under the bottom header, which stays live above it.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "02a1aac",
+      "date": "2026-10-03",
+      "title": "Toggle: a dragged knob stays in its track (#7)",
+      "text": "The drag moved the knob with an inline transform while the resting classes (translate-x-*) set the CSS translate property, so both applied: an \"on\" knob started 24px in and slid out of the track. The drag now sets translate inline, which replaces the class value while dragging.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "b8e36c8",
+      "date": "2026-10-03",
+      "title": "Built for the thumb: hold gestures, icon-only buttons, cards for tables, the header at the bottom (#6)",
+      "text": "Every control a finger can hold now answers the hold, and phone layouts fold instead of overflowing.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "8a6dcb5",
+      "date": "2026-10-02",
+      "title": "The slogan: The first agentic design system (#5)",
+      "text": "Made for AI products, and for the agents that build them. On the showcase hero and page title, the README, the package description, AGENTS.md, About and the copywriting rules. Decision: a new record, The slogan, supersedes the slogan line of The name is Vita (dated revision); the name, the triad and Theo stand.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "b43c4cd",
+      "date": "2026-10-02",
+      "title": "Sofia generating: shapes hold longer, pour into the next, slimmer line (#4)",
+      "text": "Each shape holds about 1.3s of liquid time (was 1s) before changing.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "4dd78fd",
+      "date": "2026-10-02",
+      "title": "Capsule or notification: one decision, taught to agents and people (#3)",
+      "text": "Decide by what the message asks of the person: needs fixing → InlineNotification by the cause; read or undo, caused by the person → toast; a system state to glance at → capsule. Written into the Architect skill, the Notifications pattern (with a capsule row and worked examples), and the Capsule and Notification pages. A capsule never carries an error; it hands over to an InlineNotification.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "eb2b0e7",
+      "date": "2026-10-02",
+      "title": "Scramble text, Draft stage, renamed skills and a polish pass (#2)",
+      "text": "* Scramble text, Draft stage, renamed skills and a polish pass",
+      "breaking": true,
+      "release": "Unreleased"
+    },
+    {
+      "id": "c57d0f0",
+      "date": "2026-10-02",
+      "title": "Sofia stays slim and glossy on the GPU renderer",
+      "text": "Big orbs hand over to the GPU renderer when the filter runs late (and phones use it from the start); it drew lines about twice as thick and flat. Drops now blend as a soft union (sparse drops still bridge, dense outlines don't pile up), at their true size (the ×1.3 only compensates the filter's melt), with a broad sheen on the body as well as the rim highlight.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "c3c5d71",
+      "date": "2026-10-02",
+      "title": "Components and patterns: composites move to Patterns; Sofia's seven states in one place",
+      "text": "Decision: a component is one building block with one job; a pattern is made of several components. Recorded in docs/decisions/components-and-patterns.md and AGENTS.md.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "c7a2e92",
+      "date": "2026-10-02",
+      "title": "Small idle Sofia is the Vita mark",
+      "text": "At 16 to 24px, idle draws a thin liquid ring with a drop at its heart (the mark), with a tighter melt, instead of a blob that read as a dot. The email provenance header shows Sofia at 24px; Thinking documents 24px as the smallest Sofia beside text.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "80e57cd",
+      "date": "2026-10-02",
+      "title": "Avatar matches the design in Vita colours; Sofia stays recognisable at 16px",
+      "text": "Avatar: a muted blue gradient mixed only from palette tokens (20% blue-600 in gray-100 to 45% indigo-700 in gray-200), white initials.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "28e422b",
+      "date": "2026-10-02",
+      "title": "Tooltips name, never instruct",
+      "text": "The card status tooltip says 'In progress', not 'Change status': the pointer and hover state already say it's clickable. New rule in Tooltip, Content (don't explain the obvious) and the recognition principle (signifiers teach; words don't repeat them).",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "187647f",
+      "date": "2026-10-02",
+      "title": "Avatar, Email message, the Cards pattern; full-height empty states",
+      "text": "Avatar (new): photo or initials, white on a soft grey gradient; sm 24, md 32, lg 40.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "de47ad1",
+      "date": "2026-10-02",
+      "title": "Every search answers 'nothing' with an empty state",
+      "text": "The docs sidebar filter, global search and Combobox show an EmptyState (search pictogram, the query, a hint, Clear where it helps) instead of blank space. Search, Empty states and Choosing a component make it a rule for every search.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "6b03c73",
+      "date": "2026-10-02",
+      "title": "Progress bar: the liquid stays inside its track, with Sofia's viscosity",
+      "text": "The liquid canvas is exactly the track (it was three times taller and spilled out), clipped to its rounded ends. The melt uses Sofia's ratio of blur to drop size, so the tip and its trailing drop stretch through thick, rounded necks.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "8fe1789",
+      "date": "2026-10-02",
+      "title": "Phones keep a 16px body so fields never zoom",
+      "text": "At 15px iOS zoomed the page on field focus. Body type floors at 16px on touch again (fields included); headings stay in proportion through the tighter narrow-screen scale. Touch decision revision updated.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "ae668a1",
+      "date": "2026-10-02",
+      "title": "Right panel: a solid, full-height, scrolling body",
+      "text": "Between header and footer the content sits on its own page-coloured surface (no blur), concentric with the panel, scrolling on its own; only the frame is glass. The theme panel tightens its spacing.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "9cfefb8",
+      "date": "2026-10-02",
+      "title": "Phones end to end; colours with names; squircles on iPhone",
+      "text": "Type in proportion on phones: body floors at 15px (fields stay 16px so iOS never zooms), the scale tightens to at most 1.15 under 640px, big headings lighten a step. Recorded as a revision of the Touch decision.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "a3d4068",
+      "date": "2026-10-02",
+      "title": "Theme panel: choose by seeing (SwatchPicker, PreviewPicker); no sliders",
+      "text": "SwatchPicker (new): one colour from a row of equal circles, the chosen name beside the label; a radio group with a ring that eases onto the choice.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "f9a5854",
+      "date": "2026-10-01",
+      "title": "Write for the scan; Brand & voice folds into Content",
+      "text": "Content: 'Write for the scan' (the point first, headings that start with the information, grouped sections, descriptive links, lists) and 'Concise, scannable, objective' (about half the words, two-sentence paragraphs, readable lines). Principle 2 carries the same rule.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "9a72e42",
+      "date": "2026-10-01",
+      "title": "Identity section, new About Vita, four design principles; Interaction folds into Principles",
+      "text": "Sidebar: a new Identity section (About Vita; Animus, anima, vita; Brand & voice; Design principles) after Getting started. Pages move to docs/identity; old links redirect.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "fc383b8",
+      "date": "2026-10-01",
+      "title": "Vita is labelled Experimental",
+      "text": "The header badge and the hero tag use the same status word as experimental pages (warning tone). The brand page counts the audit's 17 rules.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "6e40335",
+      "date": "2026-10-01",
+      "title": "Radius follows the theme everywhere; Alpha label in the header and hero",
+      "text": "rounded-pill: tags, chips, capsules and the AI label stay pills at any radius and square off when the theme is square.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "3207610",
+      "date": "2026-10-01",
+      "title": "Progress bars pour Sofia's liquid; Spotlight is a pill until it has results",
+      "text": "ProgressBar draws with the thinking orb's shader: a body of melted drops, lit rim and glow. Determinate springs to the value and stretches a drop ahead when it moves fast; indeterminate pumps a slug slowly along (about 3.6 s a crossing, was far quicker) with a trailing droplet. The CPU liquid remains the fallback. Physics runs in fixed steps, so slow frames never slow it down.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "ab3b8c6",
+      "date": "2026-10-01",
+      "title": "Tag: a leading icon is inset as much as it is from the top and bottom",
+      "text": "Left padding with an icon: 2px (sm), 4px (md, was 8px), 8px (lg).",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "9c7d240",
+      "date": "2026-10-01",
+      "title": "Header: See what you can make; Thinking explains why a spinner can't do the job",
+      "text": "The global nav links to the live examples page from everywhere (active on it).",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "10dad3f",
+      "date": "2026-10-01",
+      "title": "Only Vita: the naming record, changelog and repo speak as Vita",
+      "text": "The naming decision explains Vita and the triad, with no former name.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "e25718f",
+      "date": "2026-10-01",
+      "title": "Never ask for the visitor's location",
+      "text": "useSunTheme no longer calls the geolocation API: the timezone estimate (within about an hour of the real sunset) drives the theme and the weather tint. A theme is not worth a permission prompt.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "4f748be",
+      "date": "2026-10-01",
+      "title": "Voice: ConversationBar, LiveWaveform, MicSelector, useMicrophone; Sofia idles, listens and talks",
+      "text": "useMicrophone: device list, permission on start only, mute, live level and frequency bands (pull-based, per frame); simulatedVoice / simulatedBands for previews.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "4b0d80c",
+      "date": "2026-10-01",
+      "title": "The Vita mark: a frame of Sofia, generating",
+      "text": "A liquid spectrum ring with one drop at its heart and a glint on the lit rim; light and dark variants (softer glint, paler heart on dark). The favicon is the same drawing with the palette resolved to hex.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "54aa52c",
+      "date": "2026-10-01",
+      "title": "Sofia on phones: the desktop liquid, on the GPU, at full resolution",
+      "text": "The CPU field drew a 128-cell grid and upscaled it, so phones saw a soft, low-detail orb. A WebGL2 shader now evaluates the desktop filter chain per pixel: each drop's blurred disk in closed form, summed (gooey bridges), thresholded where the chain does, rim-lit from the top left with an exact slope, and a pastel glow behind. Glints stay crisp on the 2D canvas above. The CPU field remains the fallback where WebGL2 isn't available.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "9e6732a",
+      "date": "2026-10-01",
+      "title": "Merge remote-tracking branch 'origin/main'",
+      "text": "",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "47092c0",
+      "date": "2026-10-01",
+      "title": "Homepage: hero and component canvas only",
+      "text": "The pillars and theme presets leave the homepage.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "2eb65e4",
+      "date": "2026-10-01",
+      "title": "Touch adapts by itself; the thinking orb draws without filters on phones; the icon catalog leaves the shared chunk (#1)",
+      "text": "Mobile was slow for three reasons, fixed here:",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "4b25e28",
+      "date": "2026-10-01",
+      "title": "Homepage: Sofia at the epicenter; 'See what you can make' gets its own page",
+      "text": "The hero centres on Sofia (Thinking generating, new 3xl 280px size for a landing page's epicenter); the component canvas stays right below.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "de85894",
+      "date": "2026-10-01",
+      "title": "Rename the Loading component page to Thinking",
+      "text": "docs/components/loading.md → thinking.md; manifest, demos, sources and every 'related' list follow.",
+      "breaking": true,
+      "release": "Unreleased"
+    },
+    {
+      "id": "43de6f7",
+      "date": "2026-10-01",
+      "title": "Sofia flows: full frame rate, soft gaps, every figure moves, expressive modes",
+      "text": "Drawn every display frame (30/40fps caps made the liquid step).",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "3116704",
+      "date": "2026-10-01",
+      "title": "Sofia: outlined and segmented shapes, coloured glints, livelier motion",
+      "text": "Generating draws OUTLINES again (a filled body all looked alike), plus minimal segmented figures: dashed ring, three arcs, ( ), =, +, ×, ≡, wave, open C, three dots.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "5e28eb2",
+      "date": "2026-10-01",
+      "title": "Sofia: precise retrieving, many defined shapes for generating",
+      "text": "Retrieving uses a tighter melt: each recalled particle stays a distinct drop until it reaches the core.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "17612f6",
+      "date": "2026-10-01",
+      "title": "Sofia is super gooey: no sharp edges",
+      "text": "Wider goo blur with a gentler threshold: drops reach for each other through thick, rounded bridges instead of pinching.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "c0b2dde",
+      "date": "2026-10-01",
+      "title": "Button hover: the glare takes the squircle shape",
+      "text": "The tilt glare (::after) inherited the radius but not corner-shape, so on hover a plain rounded rectangle showed past the squircle , most visible on secondary buttons.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "b5a93ee",
+      "date": "2026-10-01",
+      "title": "Glass keeps its blur in production builds",
+      "text": "The minifier collapsed backdrop-filter + -webkit-backdrop-filter into the prefixed one only, which Chrome ignores. Declare the unprefixed property and let the build add the prefix.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "53dad2f",
+      "date": "2026-10-01",
+      "title": "Ignore Vercel link and env files",
+      "text": "",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "a2571b5",
+      "date": "2026-10-01",
+      "title": "Filtering: one row in the data table's toolbar",
+      "text": "Search, applied filter tags, Clear filters and the Filter trigger share the DataTable toolbar; the result count is the table description.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "a8d61b3",
+      "date": "2026-10-01",
+      "title": "Chat: earlier messages glide when the agent replies, never snap",
+      "text": "useFlip measures children relative to its container. Nested FLIP containers (chat thread inside its scroller) double-compensated the parent's move, so the column jumped down then slid back.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "ab2e0be",
+      "date": "2026-10-01",
+      "title": "Deploy-ready: showcase at the root, docs at /docs",
+      "text": "build:site renames the showcase to index.html and the docs to docs.html.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "56e8b32",
+      "date": "2026-10-01",
+      "title": "Modal: every dismissal falls, only success flies up",
+      "text": "The exit stayed 'send' after one successful action, so later click-outside, Escape or × dismissals flew up. Each open and each dismissal now resets it to 'fall'.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "9a17a40",
+      "date": "2026-10-01",
+      "title": "Dialog glass near-opaque (glass-4 fill 80%)",
+      "text": "Supersedes the 44% revision in the glass decision: dialogs must read as a solid sheet. Other tiers unchanged.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "3456810",
+      "date": "2026-10-01",
+      "title": "Modal send exit stays solid until it leaves the viewport",
+      "text": "No fade: the sent modal travels the full viewport height at full opacity (240ms, accelerating), after the shorter 320ms success hold.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "5905f40",
+      "date": "2026-10-01",
+      "title": "Dialogs read first; successful modals leave faster",
+      "text": "glass-4 (dialogs, Spotlight) fill 12% → 44% so they no longer blend into the page; recorded as a revision of the glass decision.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "3c908be",
+      "date": "2026-10-01",
+      "title": "Spotlight previews one component; the docs home page is gone",
+      "text": "Component previews show ONE instance: the hero demo is trimmed down its layout wrappers to the first real component, centred, with room for full-width controls.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "dae26a2",
+      "date": "2026-10-01",
+      "title": "Spotlight previews are never blank",
+      "text": "Content that sizes to its container (shells, full-width panels, chat panels, the Material demo) collapsed to zero width in the shrink-to-fit frame; it now lays out on a fixed 640px stage and is scaled down like a screenshot.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "fc695e7",
+      "date": "2026-10-01",
+      "title": "Global search: Spotlight with live previews; header search button, dot separator, GitHub forks",
+      "text": "GlobalSearch (new component + pattern): a search button among the header's global actions (⌘K) summons a Spotlight-style glass panel near the top of the screen , no scrim, a large regular-weight field, results grouped by section with the top hit highlighted; arrows move, Enter opens, Esc clears then dismisses. A preview square shows the highlighted result made tangible: the page's live hero demo (shrunk to fit, inert), colour swatches for Color, a huge 'Aa' for Typography. Previews are lazy (functions), so only the shown one renders. Best-match ranking: labels starting with the query first.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "afac3ac",
+      "date": "2026-10-01",
+      "title": "Header nav: lava-lamp highlight between links",
+      "text": "HeaderNav renders one highlight pill that slides (expressive spring) to the current link when the page changes, like the tabs pill; the active link keeps its weight and colour but no fill of its own. useIndicator now follows aria-current, and a resize right after a selection change (the new item turns medium weight) still slides instead of snapping , tabs and content switcher benefit too.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "f0b4e9b",
+      "date": "2026-10-01",
+      "title": "One global nav everywhere",
+      "text": "src/playground/nav.ts holds the global nav (Start · Foundations · Components · Patterns · Decisions); the docs header and the showcase header both render it (the showcase links into the docs), so the top nav is the same on every page.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "4373890",
+      "date": "2026-10-01",
+      "title": "Date picker morphs and returns to today; day states; header nav; highlighted option contrast",
+      "text": "Calendar: the frame eases between month heights (no snap), the month name morphs in with the default stagger, the year shows only when it isn't this year, and a Today button reveals beneath the grid once you leave the current month. Today's day has a small dot under the number.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "f524326",
+      "date": "2026-10-01",
+      "title": "Focused fields stay white",
+      "text": "Text fields (and every field built on fieldClasses) and the composer keep the white field background while focused, even under the pointer; the grey hover fill now only applies at rest.",
+      "breaking": false,
+      "release": "Unreleased"
+    },
+    {
+      "id": "7f532c0",
+      "date": "2026-10-01",
+      "title": "Numbers are regular weight everywhere; mono demo shows a number",
+      "text": "Text renders numeric-only content ('12,840', '94%', '€1,240') in regular weight even inside a semibold role, unless a weight is passed explicitly (tabular-nums already enforced it for animated numbers, tables and KPIs). The Typography Mono demo uses 12,840 as its sample.",
+      "breaking": false,
+      "release": "Unreleased"
+    }
+  ]
+}

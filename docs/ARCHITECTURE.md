@@ -13,9 +13,9 @@ Three pieces, none of which know about the others' internals:
  ~/git/island-creek-hoa (private, local-only)      island-creek-hoa-app (public, on GitHub)
  ┌─────────────────────────────┐                    ┌──────────────────────────────┐
  │ Dare County WFS (parcel/    │                    │ index.html, roll-call.html   │
- │ owner data) --fetch-->      │                    │ css/, js/ (generic app code, │
- │ sources/*.json --build-->   │                    │ no real names/addresses in   │
- │ data/directory.json         │                    │ the repo or its history)     │
+ │ owner data) --fetch-->      │                    │ src/ (generic app code, no   │
+ │ sources/*.json --build-->   │                    │ real names/addresses in the  │
+ │ data/directory.json         │                    │ repo or its history)         │
  └──────────────┬──────────────┘                    └──────────────┬───────────────┘
                 │                                                   │
                 │ scripts/seed_roster.py                            │ served as static
@@ -47,20 +47,20 @@ part of a public, permanent, hard-to-scrub commit log.
 ## Request flow, end to end
 
 **Loading `index.html` (the directory):**
-1. Browser requests the static files from GitHub Pages (HTML/CSS/JS, no
-   server-side rendering — it's exactly the files in the repo).
-2. `js/config.js` sets `window.__FIREBASE_CONFIG__` (the project's public
-   identifier — see "Is the API key a secret?" below).
-3. `js/firebase-init.js` calls `initializeApp()` and `getFirestore()`,
-   exporting a `db` handle other scripts import.
-4. `js/directory.js` runs one `getDocs()` query against the `roster`
-   collection, ordered by the `order` field, and renders a plain HTML table.
+1. Browser requests the static files from GitHub Pages (HTML plus the
+   bundled JS/CSS that Vite built; no server-side rendering).
+2. `src/lib/firebase.ts` holds the project's public config (see "Is the API
+   key a secret?" below), calls `initializeApp()` and `getFirestore()`, and
+   exports a `db` handle.
+3. `src/directory/Directory.tsx` runs one `getDocs()` query (via `useRoster`
+   in `src/lib/meeting.ts`) against the `roster` collection, ordered by the
+   `order` field, and renders a Vita `DataTable`.
    No live updates here — the directory is read-once, since owner data
    doesn't change mid-session.
 
 **Loading `roll-call.html` (the live attendance sheet):**
 1. Same bootstrap as above (config → init → `db`).
-2. `js/roll-call.js` computes today's date from `new Date()` (the device's
+2. `src/roll-call/RollCall.tsx` computes today's date from `new Date()` (the device's
    own clock — nothing server-side decides what day it is), formats it as
    `YYYY-MM-DD` for the Firestore document ID, and displays a human-readable
    version.
@@ -88,6 +88,8 @@ part of a public, permanent, hard-to-scrub commit log.
 
 **`roster/{slug}`** — one document per lot, `slug` derived from the address
 (`"39222 Island Creek Ct"` → `39222-island-creek-ct`). Fields:
+- `verifiedOn` (string, YYYY-MM-DD) — date the lot list was checked against
+  Dare County public records; written by `seed_roster.py --verified-on`.
 - `address` (string) — display form, e.g. `"39222 Island Creek Ct"`
 - `owner` (string) — from the county tax record, e.g. `"Campbell, Todd
   Charles & Kelley, D'Arcy Kathalene"`
@@ -117,7 +119,7 @@ and when," that's not captured today.
 
 ## Why the app code has zero hardcoded data
 
-The whole point of `js/directory.js` and `js/roll-call.js` fetching from Firestore instead of a
+The whole point of the directory and roll-call pages fetching from Firestore instead of a
 JSON file baked into the repo is that **the public repo's git history is
 permanent.** Even if you later delete a file with real names in it, anyone
 who cloned the repo before that keeps a full copy, and GitHub's own history
@@ -133,12 +135,13 @@ committed file in this repo.**
 
 No — and this tripped GitHub's automated secret scanner once already (see
 git history). Firebase's web app config (`apiKey`, `authDomain`,
-`projectId`, etc. in `js/config.js`) identifies *which* Firebase project a
+`projectId`, etc. in `src/lib/firebase.ts`) identifies *which* Firebase project a
 client SDK should talk to. It is designed by Google to be shipped in public
 client-side code — every Firebase web app on the internet has one visible
 in its JS bundle. **What actually controls access is `firestore.rules`.**
-Committing the config is correct and intentional; don't try to hide it
-behind an environment variable or a build step, and don't panic if a
+Committing the config is correct and intentional; the app now has a build
+step (Vite), but the config stays a committed file; don't move it
+behind an environment variable, and don't panic if a
 scanner flags it again — just resolve the alert with an explanation, the
 way alert #1 was resolved.
 
@@ -172,7 +175,7 @@ circulates beyond the HOA board.** The planned fix, when that happens:
      allowlist, if attendance-taking should be restricted to board
      members specifically rather than all owners).
 4. Add a sign-in screen/button to both pages using the Firebase Auth JS
-   SDK (same CDN-import pattern already used for Firestore).
+   SDK (same `firebase` npm package already used for Firestore).
 
 None of this is built yet. It's deliberately deferred — building an auth
 system for a single-operator tool would have been solving a problem that
