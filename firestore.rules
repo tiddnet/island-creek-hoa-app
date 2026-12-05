@@ -20,6 +20,38 @@ service cloud.firestore {
     match /meetings/{date} {
       allow read, write: if true;
     }
+    // Board settings (next meeting, agenda, electronic proxies switch). Open like the rest during
+    // the bootstrap phase; lock to the board allowlist when sign-in for board members lands.
+    match /settings/{id} {
+      allow read, write: if true;
+    }
+    // Proxies. Anyone can read and revoke during the bootstrap phase (same posture as meetings).
+    // Filing: an electronic proxy must come from a logged-in owner with a verified email, who agreed
+    // to sign electronically; a paper proxy is recorded by the Secretary with the witness and date.
+    match /proxies/{id} {
+      function validNew(d) {
+        return d.keys().hasAll(['meeting', 'lot', 'ownerName', 'holder', 'type', 'method', 'signedAt'])
+          && d.signedAt == request.time
+          && !('confirmed' in d) && !('revoked' in d)
+          && d.type in ['general', 'directed']
+          && d.holder.kind in ['owner', 'secretary', 'agent']
+          && (
+            (d.method == 'paper' && d.witness is string && d.datedOn is string)
+            || (d.method == 'electronic' && d.consent == true
+                && request.auth != null && request.auth.token.email_verified == true
+                && d.signerUid == request.auth.uid)
+          );
+      }
+      allow read: if true;
+      allow create: if validNew(request.resource.data);
+      // Revoke or confirm: only that field is added, once. Refile: a revoked proxy is replaced.
+      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked'])
+                        && !('revoked' in resource.data))
+                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmed'])
+                        && resource.data.method == 'electronic' && !('confirmed' in resource.data))
+                    || ('revoked' in resource.data && validNew(request.resource.data));
+      allow delete: if false;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

@@ -48,6 +48,32 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
   same day's page sees every other tab's changes within ~1 second, no
   backend code required.
 
+- **`settings/board`** — board settings: `nextMeeting` (YYYY-MM-DD), `agenda`
+  (items owners can direct proxy votes on), `electronicProxies` (off until
+  bylaws 3.1.5 is amended; see the Board settings page).
+- **`proxies/{meeting}_{lot}`** — one proxy per lot per meeting, general or
+  directed, paper (recorded by the Secretary with witness and date) or
+  electronic (signed by a logged-in owner, counted once the Secretary confirms
+  the owner). See `src/lib/proxies.ts` for how each bylaw and NC rule is met.
+
+## One-time setup for proxies
+
+1. Publish the updated `firestore.rules` (Firebase Console -> Firestore -> Rules).
+   Until then the Proxies and Board settings pages can't load; the roll call
+   keeps working without them.
+2. Firebase Console -> Authentication -> Sign-in method: turn on **Email link
+   (passwordless sign-in)**. Under Settings -> Authorized domains, add
+   `tiddnet.github.io`.
+
+## Trying it locally without touching real data
+
+```bash
+npx firebase-tools emulators:start --only firestore,auth --project island-creek-hoa
+VITE_FIREBASE_EMULATOR=1 npm run dev
+```
+
+Login links appear in the emulator's terminal output instead of email.
+
 ## Is my Firebase config a secret?
 
 No. `src/lib/firebase.ts`'s `apiKey` etc. identify the project to Firebase's client
