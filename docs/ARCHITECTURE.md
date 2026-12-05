@@ -111,6 +111,17 @@ the roll-call page. Fields:
 - `quorum` (integer) — how many present lots count as quorum for that
   meeting. Editable live from the page, shared the same way attendance is:
   if one board member changes it, everyone's page updates.
+- `motions` (map, id → `{text, created, votes, movedBy?, secondedBy?, result?}`)
+  — `result` is `{outcome: "passed"|"failed", yes, no, abstain, at}`, the tally
+  frozen when someone presses Close vote (passed = more yes than no).
+- `notes` (string) — shared meeting notes.
+- `calledToOrder` (`{at, present, quorum}`) and `adjourned` (`{at}`) — set by the
+  Call to order and Adjourn meeting buttons. `at` is a Firestore server
+  timestamp, so every device shows the same time.
+- `arrivals` (map, id → `{lot, present, at}`) — lots marked present or not
+  present between call to order and adjournment, for the draft minutes.
+  The draft minutes themselves are not stored; the page builds them from
+  these fields.
 
 Nothing else. No history of who checked whom in, no timestamps per
 check-in, no user identity attached to a change (there's no login system

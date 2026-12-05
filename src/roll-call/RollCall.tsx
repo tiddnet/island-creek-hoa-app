@@ -11,18 +11,26 @@ import { TextInput, TextArea } from "@/components/vita/text-input"
 import { Button, ButtonSet } from "@/components/vita/button"
 import { Tile } from "@/components/vita/tile"
 import { HelperText } from "@/components/vita/helper-text"
-import { InlineNotification } from "@/components/vita/notification"
+import { InlineNotification, toast } from "@/components/vita/notification"
+import { Dropdown } from "@/components/vita/dropdown"
+import { Timeline, type TimelineEvent } from "@/components/vita/timeline"
 import { ConfirmModal } from "@/components/vita/modal"
 import { InlineLoading } from "@/components/vita/loading"
 import { SiteNav } from "@/shared/SiteNav"
-import { Home } from "@/components/vita/icons"
+import { Home, Time, Copy } from "@/components/vita/icons"
 import { usePhone } from "@/components/vita/hooks/use-media"
 import {
   DEFAULT_QUORUM, today, useRoster, useMeeting, verifiedDate, setPresent, setQuorum, clearPresent,
-  saveNotes, addMotion, removeMotion, castVote, type Lot, type Meeting, type Vote,
+  saveNotes, addMotion, removeMotion, castVote, callToOrder, undoCallToOrder, adjourn, reopenMeeting,
+  setMotionPerson, closeVote, reopenVote, type Lot, type Meeting, type Motion, type Vote,
 } from "@/lib/meeting"
+import type { Timestamp } from "firebase/firestore"
 
 const { iso, display } = today()
+
+const time = (t: Timestamp | number) =>
+  new Date(typeof t === "number" ? t : t.toMillis()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+const ms = (t: Timestamp | number) => (typeof t === "number" ? t : t.toMillis())
 
 function formatDay(d: string) {
   const [y, m, day] = d.split("-").map(Number)
@@ -57,6 +65,7 @@ export function RollCall() {
   const short = quorum - present.length
   const met = short <= 0
   const verified = verifiedDate(lots)
+  const inProgress = !!meeting.calledToOrder && !meeting.adjourned
 
   return (
     <>
@@ -88,6 +97,7 @@ export function RollCall() {
       </div>
       <Container className="py-5">
         <Stack gap="xl">
+          <MeetingControl meeting={meeting} present={present.length} quorum={quorum} met={met} />
           <div className="max-w-56">
             <NumberInput
               label="Quorum needs"
@@ -117,7 +127,7 @@ export function RollCall() {
                     label={`${lot.address} present`}
                     stateText={phone ? undefined : { on: "Present", off: "Not present" }}
                     checked={!!checked[lot.address]}
-                    onCheckedChange={(v) => setPresent(iso, lot.address, v)}
+                    onCheckedChange={(v) => setPresent(iso, lot.address, v, inProgress)}
                   />
                 }
               >
@@ -128,8 +138,19 @@ export function RollCall() {
 
           <Motions meeting={meeting} present={present} />
           <Notes meeting={meeting} />
+          {meeting.calledToOrder && <Minutes meeting={meeting} lots={lots} />}
 
           <ButtonSet className="no-print">
+            {meeting.calledToOrder && (
+              <Button
+                variant="secondary"
+                icon={Copy}
+                feedback={{ success: "Minutes copied", error: "Couldn't copy" }}
+                onAction={() => navigator.clipboard.writeText(minutesText(meeting, lots))}
+              >
+                Copy minutes
+              </Button>
+            )}
             <Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>
             <Button variant="danger-ghost" onClick={() => setConfirmClear(true)}>Clear all present</Button>
           </ButtonSet>
@@ -156,12 +177,12 @@ function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
   const phone = usePhone()
   const [text, setText] = useState("")
   const [removing, setRemoving] = useState<string | null>(null)
-  const motions = Object.entries(meeting.motions ?? {}).sort((a, b) => a[1].created - b[1].created)
+  const motions = motionsInOrder(meeting)
 
   return (
     <Stack gap="md">
       <Heading level={2}>Motions and votes</Heading>
-      <Text tone="muted">Only lots marked present can vote. One vote per lot.</Text>
+      <Text tone="muted">Only lots marked present can vote. One vote per lot. Close the vote to record the result: it passes with more yes than no votes.</Text>
       <form
         className="no-print flex flex-col gap-2 sm:flex-row sm:items-end"
         onSubmit={(e) => {
@@ -180,7 +201,12 @@ function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
       {motions.map(([id, m], i) => {
         const votes = m.votes ?? {}
         const count = (c: Vote) => present.filter((l) => votes[l.address] === c).length
-        const yes = count("yes"), no = count("no"), abstain = count("abstain")
+        const closed = m.result
+        // A closed vote shows the tally frozen at closing, not today's roll call.
+        const yes = closed ? closed.yes : count("yes"), no = closed ? closed.no : count("no"), abstain = closed ? closed.abstain : count("abstain")
+        const people = (current?: string) =>
+          present.map((l) => l.address).concat(current && !present.some((l) => l.address === current) ? [current] : [])
+            .map((a) => ({ value: a, label: a }))
         return (
           <Tile key={id}>
             <Stack gap="md">
@@ -188,10 +214,36 @@ function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
                 <Heading level={3}>{i + 1}. {m.text}</Heading>
                 <Button className="no-print" size="sm" variant="danger-ghost" onClick={() => setRemoving(id)}>Remove motion</Button>
               </Inline>
-              <Text variant="headline">
-                Yes {yes} · No {no} · Abstain {abstain} · Not voted {present.length - yes - no - abstain}
-              </Text>
-              {present.length === 0 && <Text tone="muted">Mark lots present to enable voting.</Text>}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Dropdown
+                  label="Moved by"
+                  placeholder="Choose a lot"
+                  items={people(m.movedBy)}
+                  value={m.movedBy}
+                  disabled={!!closed}
+                  onValueChange={(v) => setMotionPerson(iso, id, "movedBy", v)}
+                />
+                <Dropdown
+                  label="Seconded by"
+                  placeholder="Choose a lot"
+                  items={people(m.secondedBy)}
+                  value={m.secondedBy}
+                  disabled={!!closed}
+                  onValueChange={(v) => setMotionPerson(iso, id, "secondedBy", v)}
+                />
+              </div>
+              <Inline justify="between" wrap>
+                <Text variant="headline">
+                  Yes {yes} · No {no} · Abstain {abstain}
+                  {!closed && ` · Not voted ${present.length - yes - no - abstain}`}
+                </Text>
+                {closed && (
+                  <StatusIndicator kind={closed.outcome === "passed" ? "success" : "error"}>
+                    {closed.outcome === "passed" ? "Passed" : "Failed"} at {time(closed.at)}
+                  </StatusIndicator>
+                )}
+              </Inline>
+              {present.length === 0 && !closed && <Text tone="muted">Mark lots present to enable voting.</Text>}
               {present.map((lot) => (
                 <Inline key={lot.address} justify="between" wrap>
                   <Text>{lot.address}</Text>
@@ -202,6 +254,7 @@ function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
                         size={phone ? "xl" : "sm"}
                         variant={votes[lot.address] === c ? "primary" : "secondary"}
                         aria-pressed={votes[lot.address] === c}
+                        disabled={!!closed}
                         onClick={() => castVote(iso, id, lot.address, c, votes[lot.address])}
                       >
                         {c[0].toUpperCase() + c.slice(1)}
@@ -210,6 +263,19 @@ function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
                   </Inline>
                 </Inline>
               ))}
+              <div className="no-print">
+                {closed ? (
+                  <Button variant="ghost" onClick={() => reopenVote(iso, id)}>Reopen vote</Button>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    disabled={yes + no + abstain === 0}
+                    onClick={() => closeVote(iso, id, yes, no, abstain)}
+                  >
+                    Close vote
+                  </Button>
+                )}
+              </div>
             </Stack>
           </Tile>
         )
@@ -265,6 +331,111 @@ function Notes({ meeting }: { meeting: Meeting }) {
         {state === "saved" && <StatusIndicator kind="success" size="sm">Saved</StatusIndicator>}
         {state === "failed" && <StatusIndicator kind="error" size="sm">Not saved. Check your connection.</StatusIndicator>}
       </div>
+    </Stack>
+  )
+}
+
+/** The meeting's state and its one next step: call to order, adjourn, or reopen. */
+function MeetingControl({ meeting, present, quorum, met }: { meeting: Meeting; present: number; quorum: number; met: boolean }) {
+  const [confirm, setConfirm] = useState<"no-quorum" | "adjourn" | null>(null)
+  const { calledToOrder, adjourned } = meeting
+
+  const call = async () => {
+    await callToOrder(iso, present, quorum)
+    toast({ kind: "success", title: "Meeting called to order", action: { label: "Undo", onClick: () => undoCallToOrder(iso) } })
+  }
+
+  return (
+    <Inline justify="between" wrap className="no-print">
+      {adjourned ? (
+        <StatusIndicator kind="success">Adjourned at {time(adjourned.at)}</StatusIndicator>
+      ) : calledToOrder ? (
+        <StatusIndicator kind="in-progress">Called to order at {time(calledToOrder.at)}</StatusIndicator>
+      ) : (
+        <StatusIndicator kind="not-started">Not called to order</StatusIndicator>
+      )}
+      {adjourned ? (
+        <Button variant="ghost" onClick={() => reopenMeeting(iso)}>Reopen meeting</Button>
+      ) : calledToOrder ? (
+        <Button variant="secondary" onClick={() => setConfirm("adjourn")}>Adjourn meeting</Button>
+      ) : (
+        <Button icon={Time} onClick={() => (met ? call() : setConfirm("no-quorum"))}>Call to order</Button>
+      )}
+
+      <ConfirmModal
+        open={confirm === "no-quorum"}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title="Call to order without quorum?"
+        description={`${present} of the ${quorum} lots needed are present. Votes taken without quorum may not count.`}
+        confirmLabel="Call to order"
+        onConfirm={call}
+      />
+      <ConfirmModal
+        open={confirm === "adjourn"}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title="Adjourn meeting?"
+        description="This records the time for everyone with this page open. The draft minutes below are then complete. You can reopen the meeting if needed."
+        confirmLabel="Adjourn meeting"
+        onConfirm={() => adjourn(iso)}
+      />
+    </Inline>
+  )
+}
+
+const motionsInOrder = (meeting: Meeting) => Object.entries(meeting.motions ?? {}).sort((a, b) => a[1].created - b[1].created)
+
+function motionDetail(m: Motion) {
+  const who = [m.movedBy && `Moved by ${m.movedBy}.`, m.secondedBy && `Seconded by ${m.secondedBy}.`].filter(Boolean).join(" ")
+  const r = m.result
+  const result = r
+    ? `${r.outcome === "passed" ? "Passed" : "Failed"}: ${r.yes} yes, ${r.no} no, ${r.abstain} abstain.`
+    : "Vote not closed."
+  return [who, result].filter(Boolean).join(" ")
+}
+
+/** Everything that happened, in time order, from call to order to adjournment. */
+function minuteEvents(meeting: Meeting, lots: Lot[]) {
+  const c = meeting.calledToOrder!
+  const events: (TimelineEvent & { ms: number; plain: string })[] = []
+  const opened = `${c.present} of ${lots.length} lots present. Quorum is ${c.quorum}: ${c.present >= c.quorum ? "met" : "not met"}.`
+  events.push({ id: "call", ms: ms(c.at), date: time(c.at), title: "Called to order", children: opened, plain: `Called to order. ${opened}` })
+  for (const [id, a] of Object.entries(meeting.arrivals ?? {})) {
+    const what = `${a.lot} ${a.present ? "arrived" : "left"}`
+    events.push({ id, ms: ms(a.at), date: time(a.at), title: what, plain: `${what}.` })
+  }
+  motionsInOrder(meeting).forEach(([id, m], i) => {
+    const detail = motionDetail(m)
+    events.push({
+      id,
+      ms: m.created,
+      date: time(m.created),
+      title: `Motion ${i + 1}: ${m.text}`,
+      children: detail,
+      tone: m.result ? (m.result.outcome === "passed" ? "success" : "error") : undefined,
+      plain: `Motion ${i + 1}: ${m.text}. ${detail}`,
+    })
+  })
+  if (meeting.adjourned) {
+    events.push({ id: "adjourn", ms: ms(meeting.adjourned.at), date: time(meeting.adjourned.at), title: "Adjourned", plain: "Adjourned." })
+  }
+  return events.sort((a, b) => a.ms - b.ms)
+}
+
+function minutesText(meeting: Meeting, lots: Lot[]) {
+  const lines = [`Island Creek HOA meeting, ${display}`, "", ...minuteEvents(meeting, lots).map((e) => `${e.date}  ${e.plain}`)]
+  if (meeting.notes?.trim()) lines.push("", "Notes", meeting.notes.trim())
+  return lines.join("\n")
+}
+
+function Minutes({ meeting, lots }: { meeting: Meeting; lots: Lot[] }) {
+  return (
+    <Stack gap="md">
+      <Heading level={2}>Draft minutes</Heading>
+      <Text tone="muted">
+        Built from the roll call as the meeting runs. Check them, then copy them into the minutes for approval at the next meeting.
+      </Text>
+      {/* Read forward, like minutes: call to order first, adjournment last. */}
+      <Timeline label="Draft minutes" events={minuteEvents(meeting, lots)} />
     </Stack>
   )
 }
