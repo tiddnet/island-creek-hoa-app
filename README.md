@@ -20,7 +20,12 @@ two-repo split exists, and the planned auth approach.
 ```
 index.html          Directory page entry (mounts src/directory).
 roll-call.html      Roll-call page entry (mounts src/roll-call).
+projects.html       Projects page entry (board only; mounts src/projects).
+bid.html            Public vendor bid page, opened from a link (mounts src/bid).
 src/directory/      Read-only owner/house directory.
+src/projects/       Projects: list, details, history, bid comparison, award, linked motions.
+src/bid/            What a vendor sees: scope, deadline, login by email link, their sealed bid.
+src/lib/projects.ts Projects, bid pages and bids in Firestore.
 src/roll-call/      Live, shared meeting attendance, quorum, motions, notes.
 src/lib/firebase.ts Firebase project config + client (safe to commit -- see below).
 src/lib/meeting.ts  Firestore reads/writes and live listener hooks.
@@ -55,6 +60,32 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
   directed, paper (recorded by the Secretary with witness and date) or
   electronic (signed by a logged-in owner, counted once the Secretary confirms
   the owner). See `src/lib/proxies.ts` for how each bylaw and NC rule is met.
+
+- **`projects/{id}`** — a community project: `title`, `description`, `status`
+  (proposed, approved, bidding, in-progress, done), `budget`, `lead`, `updates`
+  (dated history), `motions` (links to `meetings/{date}` motion ids, each marked
+  approve, award or other), `awarded` (vendor, price, meeting). Board only.
+- **`projects/{id}/bids/{uid}`** — one sealed bid per vendor (the id is the
+  vendor's login id): company, contact, price, timeline, license, insurance and
+  a link to their written quote. Only board members and that vendor can read it;
+  the vendor can change it only while bidding is open and before the deadline,
+  checked against the server clock in `firestore.rules`.
+- **`bidRequests/{id}`** — the public half of a project out for bids: title,
+  scope, location, contact note, `closesAt`, `open`. No budget, no owner data.
+- **`boardMembers/{email}`** — who counts as board for projects and bids. The
+  document id is the board member's email in lowercase; the fields don't matter.
+  Added by hand in the Firebase Console; the app can't write it.
+
+Bid quotes are links (Google Drive, Dropbox, the vendor's site), not uploads:
+file uploads need Cloud Storage, which needs the paid Blaze plan.
+
+## One-time setup for projects and bids
+
+1. Publish the updated `firestore.rules`.
+2. For each board member, Firebase Console -> Firestore -> Start collection
+   `boardMembers` -> Document ID = their email in lowercase (for example
+   `name@example.com`), with any field (for example `name`).
+3. Email link sign-in must be on (step 2 below). Vendors log in the same way.
 
 ## One-time setup for proxies
 

@@ -2,7 +2,8 @@
   "$comment": "Island Creek HOA taxonomy. Maintained with the vita-personae skill.",
   "product": "Island Creek HOA",
   "personae": [
-    "board-member"
+    "board-member",
+    "vendor"
   ],
   "objects": {
     "lot": {
@@ -52,6 +53,36 @@
       "plural": "minutes",
       "definition": "The draft record of a meeting, built from the roll call: call to order, arrivals, motions and results, adjournment.",
       "icon": "Catalog"
+    },
+    "project": {
+      "singular": "project",
+      "plural": "projects",
+      "definition": "Community work the board plans and pays for, such as a dock repair or landscaping.",
+      "icon": "Tools"
+    },
+    "bid": {
+      "singular": "bid",
+      "plural": "bids",
+      "definition": "A vendor's sealed price and terms for a project. Only board members can read bids.",
+      "icon": "Currency"
+    },
+    "vendor": {
+      "singular": "vendor",
+      "plural": "vendors",
+      "definition": "A company that bids on a project.",
+      "icon": "Enterprise"
+    },
+    "bid-request": {
+      "singular": "bid page",
+      "plural": "bid pages",
+      "definition": "The public page vendors open from a link to see a project's scope and send a bid.",
+      "icon": "Launch"
+    },
+    "update": {
+      "singular": "update",
+      "plural": "updates",
+      "definition": "A dated note in a project's history.",
+      "icon": "Chat"
     }
   },
   "actions": {
@@ -103,6 +134,54 @@
       "icon": "Copy",
       "variant": "secondary",
       "confirm": false
+    },
+    "new-project": {
+      "label": "New project",
+      "icon": "Add",
+      "variant": "primary",
+      "confirm": false
+    },
+    "open-bids": {
+      "label": "Open bidding",
+      "variant": "primary",
+      "confirm": false
+    },
+    "close-bids": {
+      "label": "Close bidding",
+      "variant": "secondary",
+      "confirm": true
+    },
+    "copy-bid-link": {
+      "label": "Copy bid link",
+      "icon": "Copy",
+      "variant": "secondary",
+      "confirm": false
+    },
+    "send-bid": {
+      "label": "Send bid",
+      "variant": "primary",
+      "confirm": false
+    },
+    "propose-award": {
+      "label": "Propose award",
+      "variant": "secondary",
+      "confirm": false
+    },
+    "link-motion": {
+      "label": "Link motion",
+      "icon": "Link",
+      "variant": "secondary",
+      "confirm": false
+    },
+    "add-update": {
+      "label": "Add update",
+      "variant": "secondary",
+      "confirm": false
+    },
+    "log-in": {
+      "label": "Email me a login link",
+      "variant": "primary",
+      "confirm": false
     }
   },
   "statuses": {
@@ -128,15 +207,28 @@
     "motion": {
       "Passed": "success",
       "Failed": "error"
+    },
+    "project": {
+      "Proposed": "not-started",
+      "Approved": "queued",
+      "Out for bids": "in-progress",
+      "In progress": "in-progress",
+      "Done": "success"
+    },
+    "bidding": {
+      "Open until {date}": "in-progress",
+      "Closed": "draft"
     }
   },
   "avoid": {
-    "Submit": "a verb + object, e.g. \"Add motion\"",
+    "Submit": "a verb + object, e.g. \"Send bid\"",
     "Oops": "say what happened and how to fix it",
     "Successfully": "(remove, success is implied)",
     "Check in": "Mark present",
     "Sign in": "Log in",
-    "Sign out": "Log out"
+    "Sign out": "Log out",
+    "RFP": "bid page",
+    "Tender": "bid"
   },
   "voice": {
     "rules": [
@@ -148,7 +240,8 @@
       "Plain and neutral"
     ],
     "personae": {
-      "board-member": "Plain and neutral. Short and factual, e.g. \"9 of 16 lots present. Quorum met.\""
+      "board-member": "Plain and neutral. Short and factual, e.g. \"9 of 16 lots present. Quorum met.\"",
+      "vendor": "Plain and businesslike. Says what is asked, by when, and what happens next, e.g. \"Bids close December 20. The board reviews every bid at its next meeting.\""
     }
   }
 }
