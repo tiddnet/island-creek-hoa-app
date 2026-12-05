@@ -46,6 +46,12 @@
       "plural": "notes",
       "definition": "Shared meeting notes, saved automatically.",
       "icon": "Notebook"
+    },
+    "minutes": {
+      "singular": "minutes",
+      "plural": "minutes",
+      "definition": "The draft record of a meeting, built from the roll call: call to order, arrivals, motions and results, adjournment.",
+      "icon": "Catalog"
     }
   },
   "actions": {
@@ -73,6 +79,30 @@
       "icon": "TrashCan",
       "variant": "danger",
       "confirm": true
+    },
+    "call-to-order": {
+      "label": "Call to order",
+      "icon": "Time",
+      "variant": "primary",
+      "confirm": "only when quorum is not met",
+      "undo": true
+    },
+    "adjourn": {
+      "label": "Adjourn meeting",
+      "variant": "secondary",
+      "confirm": true
+    },
+    "close-vote": {
+      "label": "Close vote",
+      "variant": "secondary",
+      "confirm": false,
+      "undo": "Reopen vote"
+    },
+    "copy-minutes": {
+      "label": "Copy minutes",
+      "icon": "Copy",
+      "variant": "secondary",
+      "confirm": false
     }
   },
   "statuses": {
@@ -89,6 +119,15 @@
     "notes": {
       "Saving": "in-progress",
       "Saved": "success"
+    },
+    "meeting": {
+      "Not called to order": "not-started",
+      "Called to order at {time}": "in-progress",
+      "Adjourned at {time}": "success"
+    },
+    "motion": {
+      "Passed": "success",
+      "Failed": "error"
     }
   },
   "avoid": {

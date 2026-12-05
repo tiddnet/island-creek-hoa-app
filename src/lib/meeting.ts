@@ -1,17 +1,35 @@
 import { useEffect, useState } from "react"
 import {
-  collection, getDocs, query, orderBy, doc, setDoc, updateDoc, deleteField, onSnapshot,
+  collection, getDocs, query, orderBy, doc, setDoc, updateDoc, deleteField, onSnapshot, serverTimestamp,
+  type Timestamp,
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
 export type Lot = { address: string; owner: string; house: string | null; order: number; verifiedOn?: string }
 export type Vote = "yes" | "no" | "abstain"
-export type Motion = { text: string; created: number; votes?: Record<string, Vote> }
+export type Outcome = "passed" | "failed"
+/** The tally frozen when the vote is closed, so later roll-call changes can't alter a decided motion. */
+export type MotionResult = { outcome: Outcome; yes: number; no: number; abstain: number; at: Timestamp }
+export type Motion = {
+  text: string
+  created: number
+  votes?: Record<string, Vote>
+  movedBy?: string
+  secondedBy?: string
+  result?: MotionResult
+}
+/** Lots present and quorum at the moment the meeting was called to order. */
+export type CallToOrder = { at: Timestamp; present: number; quorum: number }
+/** Arrivals and departures between call to order and adjournment, for the minutes. */
+export type Arrival = { lot: string; present: boolean; at: Timestamp }
 export type Meeting = {
   checked?: Record<string, boolean>
   quorum?: number
   motions?: Record<string, Motion>
   notes?: string
+  calledToOrder?: CallToOrder
+  adjourned?: { at: Timestamp }
+  arrivals?: Record<string, Arrival>
 }
 
 export const DEFAULT_QUORUM = 9
@@ -47,15 +65,44 @@ export function useMeeting(iso: string) {
   const [meeting, setMeeting] = useState<Meeting | null>(null)
   const [error, setError] = useState(false)
   useEffect(
-    () => onSnapshot(doc(db, "meetings", iso), (snap) => { setMeeting((snap.data() as Meeting) ?? {}); setError(false) }, () => setError(true)),
+    () =>
+      onSnapshot(
+        doc(db, "meetings", iso),
+        // Times come from Firestore's clock, so every device agrees. Until the server confirms a write,
+        // "estimate" fills in the local time instead of null, so a just-pressed Call to order shows a time at once.
+        (snap) => { setMeeting((snap.data({ serverTimestamps: "estimate" }) as Meeting) ?? {}); setError(false) },
+        () => setError(true),
+      ),
     [iso],
   )
   return { meeting, error }
 }
 
 const ref = (iso: string) => doc(db, "meetings", iso)
-export const setPresent = (iso: string, address: string, present: boolean) =>
-  setDoc(ref(iso), { checked: { [address]: present } }, { merge: true })
+const eventId = () => "e" + Date.now() + Math.random().toString(36).slice(2, 6)
+/** While the meeting is in progress, each change is also logged with its time for the minutes. */
+export const setPresent = (iso: string, address: string, present: boolean, inProgress = false) =>
+  setDoc(
+    ref(iso),
+    {
+      checked: { [address]: present },
+      ...(inProgress && { arrivals: { [eventId()]: { lot: address, present, at: serverTimestamp() } } }),
+    },
+    { merge: true },
+  )
+export const callToOrder = (iso: string, present: number, quorum: number) =>
+  setDoc(ref(iso), { calledToOrder: { at: serverTimestamp(), present, quorum } }, { merge: true })
+export const undoCallToOrder = (iso: string) => updateDoc(ref(iso), { calledToOrder: deleteField(), arrivals: deleteField() })
+export const adjourn = (iso: string) => setDoc(ref(iso), { adjourned: { at: serverTimestamp() } }, { merge: true })
+export const reopenMeeting = (iso: string) => updateDoc(ref(iso), { adjourned: deleteField() })
+export const setMotionPerson = (iso: string, id: string, field: "movedBy" | "secondedBy", address: string) =>
+  updateDoc(ref(iso), { [`motions.${id}.${field}`]: address })
+/** Passed means more yes than no among the lots that voted; abstentions don't count either way. */
+export const closeVote = (iso: string, id: string, yes: number, no: number, abstain: number) =>
+  updateDoc(ref(iso), {
+    [`motions.${id}.result`]: { outcome: yes > no ? "passed" : "failed", yes, no, abstain, at: serverTimestamp() },
+  })
+export const reopenVote = (iso: string, id: string) => updateDoc(ref(iso), { [`motions.${id}.result`]: deleteField() })
 export const setQuorum = (iso: string, quorum: number) => setDoc(ref(iso), { quorum }, { merge: true })
 export const clearPresent = (iso: string) => setDoc(ref(iso), { checked: {} }, { merge: true })
 export const saveNotes = (iso: string, notes: string) => setDoc(ref(iso), { notes }, { merge: true })
