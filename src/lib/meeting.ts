@@ -32,7 +32,11 @@ export type Meeting = {
   arrivals?: Record<string, Arrival>
 }
 
-export const DEFAULT_QUORUM = 9
+/**
+ * Bylaws 3.6: quorum is lots entitled to cast at least 51% of the total votes (one vote per lot, 3.1.1).
+ * If a meeting is adjourned for lack of quorum, the rescheduled meeting needs only 26%.
+ */
+export const quorumFor = (lots: number, rescheduled = false) => Math.ceil(lots * (rescheduled ? 0.26 : 0.51))
 
 /** Meeting date comes from the device clock; each calendar day is its own shared sheet. */
 export function today() {

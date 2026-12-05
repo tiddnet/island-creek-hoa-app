@@ -20,7 +20,7 @@ import { SiteNav } from "@/shared/SiteNav"
 import { Home, Time, Copy } from "@/components/vita/icons"
 import { usePhone } from "@/components/vita/hooks/use-media"
 import {
-  DEFAULT_QUORUM, today, useRoster, useMeeting, verifiedDate, setPresent, setQuorum, clearPresent,
+  quorumFor, today, useRoster, useMeeting, verifiedDate, setPresent, setQuorum, clearPresent,
   saveNotes, addMotion, removeMotion, castVote, callToOrder, undoCallToOrder, adjourn, reopenMeeting,
   setMotionPerson, closeVote, reopenVote, type Lot, type Meeting, type Motion, type Vote,
 } from "@/lib/meeting"
@@ -60,7 +60,7 @@ export function RollCall() {
   }
 
   const checked = meeting.checked ?? {}
-  const quorum = meeting.quorum ?? DEFAULT_QUORUM
+  const quorum = meeting.quorum ?? quorumFor(lots.length)
   const present = lots.filter((l) => checked[l.address])
   const short = quorum - present.length
   const met = short <= 0
@@ -98,16 +98,21 @@ export function RollCall() {
       <Container className="py-5">
         <Stack gap="xl">
           <MeetingControl meeting={meeting} present={present.length} quorum={quorum} met={met} />
-          <div className="max-w-56">
-            <NumberInput
-              label="Quorum needs"
-              unit="lots"
-              min={1}
-              max={lots.length}
-              value={quorum}
-              onValueChange={(v) => v && setQuorum(iso, v)}
-            />
-          </div>
+          <Stack gap="sm">
+            <div className="max-w-56">
+              <NumberInput
+                label="Quorum needs"
+                unit="lots"
+                min={1}
+                max={lots.length}
+                value={quorum}
+                onValueChange={(v) => v && setQuorum(iso, v)}
+              />
+            </div>
+            <HelperText>
+              {`Bylaws: 51% of lots (${quorumFor(lots.length)} of ${lots.length}). At a meeting rescheduled for lack of quorum, 26% (${quorumFor(lots.length, true)} of ${lots.length}). Lots voting by proxy count as present.`}
+            </HelperText>
+          </Stack>
           <HelperText>
             {verified
               ? `Lot list verified against Dare County records on ${formatDay(verified)}.`
