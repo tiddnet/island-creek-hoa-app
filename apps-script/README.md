@@ -9,6 +9,7 @@ or a paid Firebase plan. It runs **as the HOA account** and does three things:
 | `download` | Board members | Returns a file's bytes (Google Docs as PDF), for board-only files |
 | `upload` | Board members | Adds a PDF to *Bylaws and rules* or *Minutes* |
 | `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves the vendor's quote PDF in that project's folder, replacing their earlier one |
+| `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar, with all-day events for the notice deadlines (60, 30 and 10 days before) and an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
 
@@ -36,8 +37,9 @@ Do all of this signed in to the **HOA Google account**.
    "Island Creek HOA bridge". Replace the contents of `Code.gs` with this folder's `Code.gs`.
    In Project Settings, tick "Show appsscript.json manifest file in editor", then replace
    `appsscript.json` with this folder's copy.
-3. **Create the library folders.** In the editor, choose `setup` from the function menu and press Run.
-   Approve the permissions it asks for (Drive, and connecting to external services). It creates
+3. **Create the library folders and the calendar.** In the editor, choose `setup` from the function menu and press Run.
+   Approve the permissions it asks for (Drive, Calendar, and connecting to external services). It creates an
+   **Island Creek HOA** calendar, and
    **Island Creek HOA Library** in the HOA account's Drive with *Bylaws and rules*, *Minutes* and
    *Projects*, and makes *Bylaws and rules* viewable by anyone with the link. The log shows the folder's link.
 4. **Deploy.** Deploy → New deployment → type Web app. Execute as: *Me*. Who has access: *Anyone*.
@@ -46,12 +48,16 @@ Do all of this signed in to the **HOA Google account**.
    Library page and bid PDF uploads turn on by themselves.
 6. **Publish the updated `firestore.rules`** (Firebase Console → Firestore Database → Rules), so bids can
    carry the uploaded quote.
-7. **Add the governing documents.** Drop the bylaws, the Declaration (Book 2520 Page 104) and the
+7. **Share the calendar.** In Google Calendar (as the HOA account), open the Island Creek HOA calendar's
+   settings → Share with specific people → add each board member (See all event details). To let owners
+   subscribe too, either add them the same way or tick "Make available to public".
+8. **Add the governing documents.** Drop the bylaws, the Declaration (Book 2520 Page 104) and the
    Articles of Incorporation into *Bylaws and rules*, either in Drive or from the Library page.
 
 ## Changing the script later
 
-Paste the new `Code.gs`, then Deploy → Manage deployments → edit the existing deployment → Version:
+Paste the new `Code.gs` (and `appsscript.json` if it changed; new permissions are asked for on the next
+run), then Deploy → Manage deployments → edit the existing deployment → Version:
 New version. Editing the existing deployment keeps the same URL, so the site needs no change.
 
 ## Limits

@@ -8,6 +8,8 @@
  *   - Only files inside the library folder this script created can be listed, downloaded or replaced.
  *   - Uploads are PDFs only, at most 10 MB, and a vendor can upload only while their project's bidding is open.
  *
+ *   - The calendar holds only what the board puts on it: the next owners' meeting and its notice deadlines.
+ *
  * The script holds no Firebase credentials and can't write to Firestore.
  */
 
@@ -16,6 +18,10 @@ const PROJECT_ID = 'island-creek-hoa'
 const API_KEY = 'AIzaSyC9-lfNCg11ggLEu_yzioeZYTsHH5xDrS4'
 const MAX_BYTES = 10 * 1024 * 1024
 const LIBRARY_NAME = 'Island Creek HOA Library'
+const CALENDAR_NAME = 'Island Creek HOA'
+const TIME_ZONE = 'America/New_York'
+/** Notice rules (also in src/lib/notice.ts): bylaws 3.5 (10 to 60 days) and G.S. 55A-7-05 (30 days by email). */
+const NOTICE_DAYS = { opens: 60, email: 30, mail: 10 }
 /** The library's folders. Anyone can read "governing"; the rest are for board members. */
 const FOLDERS = {
   governing: { name: 'Bylaws and rules', public: true },
@@ -39,7 +45,21 @@ function setup() {
     props.setProperty('FOLDER_' + key, f.getId())
     if (FOLDERS[key].public) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW)
   })
+  const cal = calendar()
+  props.setProperty('CALENDAR', cal.getId())
   Logger.log('Library ready: ' + root.getUrl())
+  Logger.log('Calendar ready: ' + CALENDAR_NAME + ' (' + cal.getId() + ')')
+}
+
+/** The HOA calendar, created on first use. */
+function calendar() {
+  const id = PropertiesService.getScriptProperties().getProperty('CALENDAR')
+  const byId = id ? CalendarApp.getCalendarById(id) : null
+  if (byId) return byId
+  const named = CalendarApp.getCalendarsByName(CALENDAR_NAME)
+  const cal = named.length ? named[0] : CalendarApp.createCalendar(CALENDAR_NAME, { timeZone: TIME_ZONE })
+  PropertiesService.getScriptProperties().setProperty('CALENDAR', cal.getId())
+  return cal
 }
 
 function findOrCreate(parent, name) {
@@ -82,6 +102,7 @@ function route(req) {
     case 'download': return download(req)
     case 'upload': return uploadToLibrary(req)
     case 'uploadBidQuote': return uploadBidQuote(req)
+    case 'syncNextMeeting': return syncNextMeeting(req)
     default: fail('bad-request', 'Unknown action')
   }
 }
@@ -281,4 +302,65 @@ function projectFolder(projectId, title) {
   const f = parent.createFolder(String(title).slice(0, 120))
   f.setDescription(mark)
   return f
+}
+
+// ---------------------------------------------------------------- calendar
+
+/**
+ * Board only: puts the next owners' meeting on the HOA calendar, with all-day events for the notice
+ * deadlines and email reminders a week before each. Replaces the events it made last time (kept in
+ * Script Properties), so changing the date, time, place or agenda never leaves stale entries.
+ */
+function syncNextMeeting(req) {
+  requireBoard(req.idToken)
+  const date = String(req.date || '')
+  const time = String(req.time || '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) fail('bad-request', 'Choose a date and a start time')
+  const place = String(req.place || '').slice(0, 300)
+  const agenda = (Array.isArray(req.agenda) ? req.agenda : []).slice(0, 50).map(function (a) { return String(a).slice(0, 300) })
+  const siteUrl = /^https:\/\/[^ ]{1,300}$/.test(String(req.siteUrl || '')) ? String(req.siteUrl) : ''
+
+  const start = Utilities.parseDate(date + ' ' + time, TIME_ZONE, 'yyyy-MM-dd HH:mm')
+  const end = new Date(start.getTime() + 2 * 60 * 60 * 1000)
+  const cal = calendar()
+  const props = PropertiesService.getScriptProperties()
+
+  // Remove what the last sync made.
+  JSON.parse(props.getProperty('MEETING_EVENTS') || '[]').forEach(function (id) {
+    try {
+      const ev = cal.getEventById(id)
+      if (ev) ev.deleteEvent()
+    } catch (e) { /* already gone */ }
+  })
+
+  const lines = []
+  if (agenda.length) {
+    lines.push('Agenda:')
+    agenda.forEach(function (a, i) { lines.push((i + 1) + '. ' + a) })
+    lines.push('')
+  }
+  lines.push('Owners who can\'t attend can file a proxy before the meeting.')
+  if (siteUrl) lines.push(siteUrl + 'proxy.html')
+
+  const ids = []
+  const meeting = cal.createEvent("Owners' meeting", start, end, { location: place, description: lines.join('\n') })
+  ids.push(meeting.getId())
+
+  const deadline = function (title, days, detail) {
+    const d = Utilities.parseDate(date, TIME_ZONE, 'yyyy-MM-dd')
+    d.setDate(d.getDate() - days)
+    if (d.getTime() < Date.now() - 24 * 60 * 60 * 1000) return
+    const ev = cal.createAllDayEvent(title, d, { description: detail })
+    ev.removeAllReminders()
+    ev.addEmailReminder(7 * 24 * 60)
+    ev.addPopupReminder(24 * 60)
+    ids.push(ev.getId())
+  }
+  const when = Utilities.formatDate(start, TIME_ZONE, "EEEE, MMMM d 'at' h:mm a")
+  deadline('Meeting notice can go out', NOTICE_DAYS.opens, "Earliest date for notice of the owners' meeting on " + when + ' (bylaws 3.5).')
+  deadline('Email meeting notice due', NOTICE_DAYS.email, "Last day to email notice of the owners' meeting on " + when + ', to owners who gave an email for notices (G.S. 55A-7-05).')
+  deadline('Mailed meeting notice due', NOTICE_DAYS.mail, "Last day to mail or hand-deliver notice of the owners' meeting on " + when + ' (bylaws 3.5).')
+
+  props.setProperty('MEETING_EVENTS', JSON.stringify(ids))
+  return { calendarUrl: 'https://calendar.google.com/calendar/u/0/r?cid=' + encodeURIComponent(cal.getId()) }
 }

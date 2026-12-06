@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { doc, onSnapshot, setDoc, arrayUnion, arrayRemove } from "firebase/firestore"
+import { doc, onSnapshot, setDoc, arrayUnion, arrayRemove, serverTimestamp, type Timestamp } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
 export type AgendaItem = { id: string; text: string }
@@ -9,7 +9,16 @@ export type BoardSettings = {
   /** The next owners' meeting (YYYY-MM-DD) and its agenda, so directed proxies can be filed before it. */
   nextMeeting?: string
   agenda?: AgendaItem[]
+  /** Start time ("HH:mm", Eastern) and place of the next owners' meeting, for the notice and the calendar. */
+  meetingTime?: string
+  meetingPlace?: string
+  /** What was last put on the HOA Google Calendar, so the page can tell when it's out of date. */
+  calendar?: { key: string; at: Timestamp; url?: string }
 }
+
+/** Everything the calendar entry shows. When this changes, the calendar needs updating. */
+export const calendarKey = (s: BoardSettings) =>
+  JSON.stringify([s.nextMeeting ?? "", s.meetingTime ?? "", s.meetingPlace ?? "", (s.agenda ?? []).map((a) => a.text)])
 
 const ref = doc(db, "settings", "board")
 
@@ -22,6 +31,9 @@ export function useSettings() {
 
 export const setElectronicProxies = (on: boolean) => setDoc(ref, { electronicProxies: on }, { merge: true })
 export const setNextMeeting = (iso: string) => setDoc(ref, { nextMeeting: iso, agenda: [] }, { merge: true })
+export const setMeetingTime = (time: string) => setDoc(ref, { meetingTime: time }, { merge: true })
+export const setMeetingPlace = (place: string) => setDoc(ref, { meetingPlace: place }, { merge: true })
+export const markCalendarSynced = (key: string, url: string) => setDoc(ref, { calendar: { key, at: serverTimestamp(), url } }, { merge: true })
 export const addAgendaItem = (text: string) =>
   setDoc(ref, { agenda: arrayUnion({ id: "a" + Date.now(), text }) }, { merge: true })
 export const removeAgendaItem = (item: AgendaItem) => setDoc(ref, { agenda: arrayRemove(item) }, { merge: true })
