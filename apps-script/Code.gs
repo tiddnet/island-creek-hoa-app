@@ -24,16 +24,20 @@ const TIME_ZONE = 'America/New_York'
 const NOTICE_DAYS = { opens: 60, email: 30, mail: 10 }
 /** The library's folders. Anyone can read "governing"; the rest are for board members. */
 const FOLDERS = {
-  governing: { name: 'Bylaws and rules', public: true },
+  governing: { name: 'Governing documents', public: true },
   minutes: { name: 'Minutes', public: false },
+  quotes: { name: 'Vendor quotes and proposals', public: false },
   projects: { name: 'Projects', public: false },
 }
+/** Folders with a subfolder per project, listed together and grouped by project. */
+const GROUPED = ['quotes', 'projects']
 
 // ---------------------------------------------------------------- setup (run once by hand)
 
 /**
  * Creates the library folder and its subfolders in the HOA account's Drive (or finds them if they
- * exist), remembers their ids, and makes "Bylaws and rules" viewable by anyone with the link.
+ * exist), remembers their ids, and makes "Governing documents" viewable by anyone with the link.
+ * Safe to run again: a folder it made before keeps its files and is renamed if its name here changed.
  * Run it from the Apps Script editor: select "setup" and press Run.
  */
 function setup() {
@@ -41,7 +45,9 @@ function setup() {
   const root = folderOrNull(props.getProperty('ROOT')) || findOrCreate(DriveApp.getRootFolder(), LIBRARY_NAME)
   props.setProperty('ROOT', root.getId())
   Object.keys(FOLDERS).forEach(function (key) {
-    const f = findOrCreate(root, FOLDERS[key].name)
+    const known = folderOrNull(props.getProperty('FOLDER_' + key))
+    const f = known || findOrCreate(root, FOLDERS[key].name)
+    if (f.getName() !== FOLDERS[key].name) f.setName(FOLDERS[key].name)
     props.setProperty('FOLDER_' + key, f.getId())
     if (FOLDERS[key].public) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW)
   })
@@ -167,7 +173,7 @@ function list(req) {
   if (!FOLDERS[key].public) requireBoard(req.idToken)
   const out = []
   collect(folder, '', out, FOLDERS[key].public)
-  if (key === 'projects') {
+  if (GROUPED.indexOf(key) >= 0) {
     const subs = folder.getFolders()
     while (subs.hasNext()) {
       const sub = subs.next()
@@ -247,11 +253,10 @@ function cleanName(name, fallback) {
   return /\.pdf$/i.test(n) ? n : n + '.pdf'
 }
 
-/** Board only: adds a PDF to Bylaws and rules or Minutes. */
+/** Board only: adds a PDF to any library folder (a paper or emailed proposal goes in Vendor quotes). */
 function uploadToLibrary(req) {
   const user = requireBoard(req.idToken)
   const key = String(req.folder || '')
-  if (key !== 'governing' && key !== 'minutes') fail('bad-request', 'Upload to Bylaws and rules or Minutes')
   const file = folderFor(key).createFile(pdfBlob(req.data, cleanName(req.name, 'Document')))
   file.setDescription('Uploaded by ' + user.email)
   return { id: file.getId(), name: file.getName() }
@@ -260,7 +265,7 @@ function uploadToLibrary(req) {
 // ---------------------------------------------------------------- vendor quotes
 
 /**
- * A vendor's written quote for a project out for bids. Saved in Projects/<project title>, one file per
+ * A vendor's written quote for a project out for bids. Saved in Vendor quotes and proposals/<project title>, one file per
  * vendor (a new upload replaces their earlier one). Bidding must be open, by the bid page's own deadline.
  */
 function uploadBidQuote(req) {
@@ -290,9 +295,9 @@ function uploadBidQuote(req) {
   return { id: file.getId(), name: file.getName() }
 }
 
-/** The folder for one project, found by the project id kept in its description. */
+/** The quotes folder for one project, found by the project id kept in its description. */
 function projectFolder(projectId, title) {
-  const parent = folderFor('projects')
+  const parent = folderFor('quotes')
   const mark = 'project:' + projectId
   const it = parent.getFolders()
   while (it.hasNext()) {

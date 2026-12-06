@@ -5,10 +5,10 @@ or a paid Firebase plan. It runs **as the HOA account** and does three things:
 
 | Action | Who can call it | What it does |
 | --- | --- | --- |
-| `list` | Anyone for *Bylaws and rules*; board members for *Minutes* and *Project files* | Lists the files in a library folder |
+| `list` | Anyone for *Governing documents*; board members for *Minutes*, *Vendor quotes and proposals* and *Projects* | Lists the files in a library folder |
 | `download` | Board members | Returns a file's bytes (Google Docs as PDF), for board-only files |
-| `upload` | Board members | Adds a PDF to *Bylaws and rules* or *Minutes* |
-| `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves the vendor's quote PDF in that project's folder, replacing their earlier one |
+| `upload` | Board members | Adds a PDF to any library folder |
+| `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves the vendor's quote PDF in that project's folder under *Vendor quotes and proposals*, replacing their earlier one |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar, with all-day events for the notice deadlines (60, 30 and 10 days before) and an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
@@ -40,8 +40,8 @@ Do all of this signed in to the **HOA Google account**.
 3. **Create the library folders and the calendar.** In the editor, choose `setup` from the function menu and press Run.
    Approve the permissions it asks for (Drive, Calendar, and connecting to external services). It creates an
    **Island Creek HOA** calendar, and
-   **Island Creek HOA Library** in the HOA account's Drive with *Bylaws and rules*, *Minutes* and
-   *Projects*, and makes *Bylaws and rules* viewable by anyone with the link. The log shows the folder's link.
+   **Island Creek HOA Library** in the HOA account's Drive with *Governing documents*, *Minutes*,
+   *Vendor quotes and proposals* and *Projects*, and makes *Governing documents* viewable by anyone with the link. The log shows the folder's link.
 4. **Deploy.** Deploy → New deployment → type Web app. Execute as: *Me*. Who has access: *Anyone*.
    Copy the web app URL (it ends in `/exec`).
 5. **Connect the site.** Paste the URL into `BRIDGE_URL` in `src/lib/bridge.ts` and merge. The
@@ -52,12 +52,12 @@ Do all of this signed in to the **HOA Google account**.
    settings → Share with specific people → add each board member (See all event details). To let owners
    subscribe too, either add them the same way or tick "Make available to public".
 8. **Add the governing documents.** Drop the bylaws, the Declaration (Book 2520 Page 104) and the
-   Articles of Incorporation into *Bylaws and rules*, either in Drive or from the Library page.
+   Articles of Incorporation into *Governing documents*, either in Drive or from the Library page.
 
 ## Changing the script later
 
 Paste the new `Code.gs` (and `appsscript.json` if it changed; new permissions are asked for on the next
-run), then Deploy → Manage deployments → edit the existing deployment → Version:
+run), run `setup` again if the folders changed (it keeps existing files and renames folders as needed), then Deploy → Manage deployments → edit the existing deployment → Version:
 New version. Editing the existing deployment keeps the same URL, so the site needs no change.
 
 ## Limits
