@@ -6,7 +6,7 @@ import type { User } from "firebase/auth"
  * reaches its Drive. Paste the web app URL here after deploying it (apps-script/README.md). Like the
  * Firebase config, the URL is public by design: the script checks every caller's login itself.
  */
-export const BRIDGE_URL = ""
+export const BRIDGE_URL: string = "https://script.google.com/macros/s/AKfycbxGY655OqyCRIZmegqj0UHys6fzx6wCP-yrrrlcRLtcy5MIqFazCwE54430TSAyzwOyJA/exec"
 export const bridgeReady = BRIDGE_URL !== ""
 
 export const MAX_PDF_MB = 10
