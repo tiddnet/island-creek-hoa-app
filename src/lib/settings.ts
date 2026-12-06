@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { doc, onSnapshot, setDoc, arrayUnion, arrayRemove, serverTimestamp, deleteField, type Timestamp } from "firebase/firestore"
 import type { NoticeMethod, MeetingKind } from "@/lib/notice"
 import { db } from "@/lib/firebase"
+import { tracked } from "@/lib/save-status"
 
 export type AgendaItem = { id: string; text: string }
 export type BoardSettings = {
@@ -37,18 +38,18 @@ export function useSettings() {
   return { settings, error }
 }
 
-export const setElectronicProxies = (on: boolean) => setDoc(ref, { electronicProxies: on }, { merge: true })
-export const setNextMeeting = (iso: string) => setDoc(ref, { nextMeeting: iso, agenda: [] }, { merge: true })
-export const setMeetingTime = (time: string) => setDoc(ref, { meetingTime: time }, { merge: true })
-export const setMeetingPlace = (place: string) => setDoc(ref, { meetingPlace: place }, { merge: true })
-export const setMeetingKind = (kind: MeetingKind) => setDoc(ref, { meetingKind: kind }, { merge: true })
-export const setAdjournedFrom = (iso: string) => setDoc(ref, { adjournedFrom: iso }, { merge: true })
-export const setNoticeSent = (sentOn: string, method: NoticeMethod) => setDoc(ref, { noticeSentOn: sentOn, noticeMethod: method }, { merge: true })
-export const clearNoticeSent = () => setDoc(ref, { noticeSentOn: deleteField(), noticeMethod: deleteField() }, { merge: true })
+export const setElectronicProxies = tracked((on: boolean) => setDoc(ref, { electronicProxies: on }, { merge: true }))
+export const setNextMeeting = tracked((iso: string) => setDoc(ref, { nextMeeting: iso, agenda: [] }, { merge: true }))
+export const setMeetingTime = tracked((time: string) => setDoc(ref, { meetingTime: time }, { merge: true }))
+export const setMeetingPlace = tracked((place: string) => setDoc(ref, { meetingPlace: place }, { merge: true }))
+export const setMeetingKind = tracked((kind: MeetingKind) => setDoc(ref, { meetingKind: kind }, { merge: true }))
+export const setAdjournedFrom = tracked((iso: string) => setDoc(ref, { adjournedFrom: iso }, { merge: true }))
+export const setNoticeSent = tracked((sentOn: string, method: NoticeMethod) => setDoc(ref, { noticeSentOn: sentOn, noticeMethod: method }, { merge: true }))
+export const clearNoticeSent = tracked(() => setDoc(ref, { noticeSentOn: deleteField(), noticeMethod: deleteField() }, { merge: true }))
 export const markCalendarSynced = (key: string, url: string) => setDoc(ref, { calendar: { key, at: serverTimestamp(), url } }, { merge: true })
-export const addAgendaItem = (text: string) =>
-  setDoc(ref, { agenda: arrayUnion({ id: "a" + Date.now(), text }) }, { merge: true })
-export const removeAgendaItem = (item: AgendaItem) => setDoc(ref, { agenda: arrayRemove(item) }, { merge: true })
+export const addAgendaItem = tracked((text: string) =>
+  setDoc(ref, { agenda: arrayUnion({ id: "a" + Date.now(), text }) }, { merge: true }))
+export const removeAgendaItem = tracked((item: AgendaItem) => setDoc(ref, { agenda: arrayRemove(item) }, { merge: true }))
 
 /** What the bylaws need before electronic proxies can be used. Shown wherever the switch appears. */
 export const PROXY_AMENDMENT =
