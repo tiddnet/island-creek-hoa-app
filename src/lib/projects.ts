@@ -88,7 +88,7 @@ const bidsRef = (id: string) => collection(db, "projects", id, "bids")
 export const emailKey = (email: string) => email.trim().toLowerCase()
 
 /** True if the login's email has a document in this list (boardMembers or managers). Undefined while checking. */
-function useListed(list: "boardMembers" | "managers", user: User | null | undefined) {
+function useListed(list: "boardMembers" | "managers" | "maintenance" | "pmcs", user: User | null | undefined) {
   const [listed, setListed] = useState<boolean | undefined>(undefined)
   useEffect(() => {
     if (user === undefined) return setListed(undefined)
@@ -105,6 +105,9 @@ function useListed(list: "boardMembers" | "managers", user: User | null | undefi
 export const useIsBoard = (user: User | null | undefined) => useListed("boardMembers", user)
 /** The property manager is listed in managers/{email}, added by the board on the Members page. */
 export const useIsManager = (user: User | null | undefined) => useListed("managers", user)
+/** Maintenance (maintenance/{email}) and rental companies (pmcs/{email}) see only the pool and marina code. */
+export const useIsMaintenance = (user: User | null | undefined) => useListed("maintenance", user)
+export const useIsRentalCompany = (user: User | null | undefined) => useListed("pmcs", user)
 
 function useLive<T>(subscribe: ((set: (v: T) => void, fail: () => void) => () => void) | null, deps: unknown[]) {
   const [value, setValue] = useState<T | undefined>(undefined)

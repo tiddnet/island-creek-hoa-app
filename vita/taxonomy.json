@@ -119,6 +119,30 @@
       "plural": "past due",
       "definition": "A lot whose assessments are more than 30 days late. It can't vote or give a proxy (bylaws 3.1.6).",
       "icon": "Warning"
+    },
+    "pool-code": {
+      "singular": "pool and marina code",
+      "plural": "pool and marina codes",
+      "definition": "The one keypad code for the pool and marina gates. Rotates on the 1st of each month from May to October; October's stays until May.",
+      "icon": "Password"
+    },
+    "maintenance": {
+      "singular": "maintenance",
+      "plural": "maintenance",
+      "definition": "The people who reset the gate keypads. They log in to change the pool and marina code and mark it set at the gates; they see nothing else.",
+      "icon": "Tools"
+    },
+    "rental-company": {
+      "singular": "rental company",
+      "plural": "rental companies",
+      "definition": "A property management company (PMC) that rents out owners' houses. Sees only the pool and marina code now and coming up. Not the HOA's property manager.",
+      "icon": "Building"
+    },
+    "code-log": {
+      "singular": "change log",
+      "plural": "change logs",
+      "definition": "Every pool and marina code added, changed, removed or set at the gates, with who and when. Can't be edited.",
+      "icon": "RecentlyViewed"
     }
   },
   "actions": {
@@ -216,6 +240,11 @@
     },
     "log-in": {
       "label": "Email me a login link",
+      "variant": "primary",
+      "confirm": false
+    },
+    "mark-set": {
+      "label": "Mark as set at the gates",
       "variant": "primary",
       "confirm": false
     }

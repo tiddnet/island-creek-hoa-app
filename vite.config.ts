@@ -19,6 +19,7 @@ export default defineConfig({
         bid: path.resolve(__dirname, "bid.html"),
         library: path.resolve(__dirname, "library.html"),
         members: path.resolve(__dirname, "members.html"),
+        codes: path.resolve(__dirname, "codes.html"),
       },
     },
   },

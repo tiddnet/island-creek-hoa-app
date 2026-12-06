@@ -9,17 +9,23 @@ const pages = [
   { id: "roll-call", href: "roll-call.html", label: "Roll call", for: "voter" },
   { id: "projects", href: "projects.html", label: "Projects", for: "staff" },
   { id: "library", href: "library.html", label: "Library", for: "member" },
+  { id: "codes", href: "codes.html", label: "Pool code", for: "codes" },
   { id: "proxy", href: "proxy.html", label: "Proxies", for: "voter" },
   { id: "settings", href: "settings.html", label: "Board settings", for: "board" },
   { id: "members", href: "members.html", label: "Members", for: "staff" },
 ] as const
 
+/** Is this a member (board, property manager or owner), rather than maintenance or a rental company? */
+const isMember = (a: Access | null) => !a || a.staff || a.owner
+
 const shows = (f: (typeof pages)[number]["for"], a: Access | null) =>
-  f === "member" || (f === "voter" ? !a || a.board || a.owner : f === "staff" ? a?.staff : a?.board)
+  f === "codes" ||
+  (isMember(a) && (f === "member" || (f === "voter" ? !a || a.board || a.owner : f === "staff" ? a?.staff : a?.board)))
 
 /**
  * The pages of the app. Navigation, so Links, not Buttons. Staff and board pages show only to those who can use them;
- * the property manager doesn't vote, so the roll call and proxies don't show for her.
+ * the property manager doesn't vote, so the roll call and proxies don't show for her. Maintenance and rental companies
+ * see only the pool code.
  */
 export function SiteNav({ current }: { current: (typeof pages)[number]["id"] }) {
   const access = useAccess()

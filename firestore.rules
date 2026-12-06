@@ -7,6 +7,8 @@ rules_version = '2';
 //   - The directory, roll call, meetings, proxies and board settings are for members: board members
 //     (boardMembers/{email}) and owners the board has approved on the Members page (members/{uid}).
 //   - Projects, bids, members and lot standing are for board members.
+//   - The pool and marina code (poolCodes) is for members and rental companies; the board, the property
+//     manager and maintenance change it, and each change is logged (codeLog).
 //   - A bid page (bidRequests) is for anyone logged in with a verified email, so a vendor the board sends
 //     the link to can read the scope and send a bid without being a member.
 // Nothing is readable without logging in. The roster is written only by scripts/seed_roster.py, which
@@ -33,6 +35,23 @@ service cloud.firestore {
     }
     function isStaff() {
       return isBoard() || isManager();
+    }
+    // Maintenance (maintenance/{email}) and rental companies (pmcs/{email}, the companies that rent out owners'
+    // houses) are added by the board on the Members page. They aren't members: they see only the pool and
+    // marina code. Maintenance also changes it; rental companies only read it.
+    function listedIn(list) {
+      return verifiedEmail()
+        && exists(/databases/$(database)/documents/$(list)/$(request.auth.token.email.lower()));
+    }
+    function isMaintenance() {
+      return listedIn('maintenance');
+    }
+    function isRentalCompany() {
+      return listedIn('pmcs');
+    }
+    // Who keeps the code: changes it, plans the next ones and reads the log.
+    function keepsCode() {
+      return isStaff() || isMaintenance();
     }
     function memberPath() {
       return /databases/$(database)/documents/members/$(request.auth.uid);
@@ -95,6 +114,72 @@ service cloud.firestore {
         && request.resource.data.addedAt == request.time;
       allow delete: if isBoard();
       allow update: if false;
+    }
+
+    // Maintenance and rental companies: same shape as managers. Only the board adds or removes them.
+    match /maintenance/{email} {
+      allow get: if (verifiedEmail() && request.auth.token.email.lower() == email) || isStaff();
+      allow list: if isStaff();
+      allow create: if isBoard() && email == email.lower() && email.matches('[^@ ]+@[^@ ]+[.][^@ ]+')
+        && request.resource.data.keys().hasOnly(['name', 'addedBy', 'addedAt'])
+        && str(request.resource.data, 'name', 0, 120)
+        && request.resource.data.addedBy == request.auth.token.email
+        && request.resource.data.addedAt == request.time;
+      allow delete: if isBoard();
+      allow update: if false;
+    }
+    match /pmcs/{email} {
+      allow get: if (verifiedEmail() && request.auth.token.email.lower() == email) || isStaff();
+      allow list: if isStaff();
+      allow create: if isBoard() && email == email.lower() && email.matches('[^@ ]+@[^@ ]+[.][^@ ]+')
+        && request.resource.data.keys().hasOnly(['name', 'addedBy', 'addedAt'])
+        && str(request.resource.data, 'name', 0, 120)
+        && request.resource.data.addedBy == request.auth.token.email
+        && request.resource.data.addedAt == request.time;
+      allow delete: if isBoard();
+      allow update: if false;
+    }
+
+    // The pool and marina code (one code for both gates). poolCodes/{YYYY-MM-DD} is the code from that day until
+    // the next one starts. Owners and rental companies read it; the board, the property manager and maintenance
+    // change it. Every change comes with a new codeLog entry in the same write (logId), so the log is complete.
+    // A code is never deleted, only marked removed, so its history stays.
+    match /poolCodes/{day} {
+      function logged(d) {
+        let log = getAfter(/databases/$(database)/documents/codeLog/$(d.logId)).data;
+        return log.at == request.time && log.startsOn == day && log.code == d.code
+          && log.by == request.auth.token.email;
+      }
+      function setNowOrKept(d) {
+        return !('setAt' in d)
+          || (d.setAt == request.time && d.setBy == request.auth.token.email)
+          || (resource != null && 'setAt' in resource.data && d.setAt == resource.data.setAt
+              && d.setBy == resource.data.setBy && d.code == resource.data.code);
+      }
+      function valid(d) {
+        return day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && d.keys().hasOnly(['code', 'note', 'removed', 'updatedBy', 'updatedAt', 'setBy', 'setAt', 'logId'])
+          && d.keys().hasAll(['code', 'updatedBy', 'updatedAt', 'logId'])
+          && d.code is string && d.code.matches('[0-9A-Za-z#*]{1,20}')
+          && (!('note' in d) || str(d, 'note', 0, 200))
+          && (!('removed' in d) || d.removed is bool)
+          && d.updatedBy == request.auth.token.email && d.updatedAt == request.time
+          && d.logId is string && logged(d) && setNowOrKept(d);
+      }
+      allow read: if keepsCode() || isMember() || isRentalCompany();
+      allow create, update: if keepsCode() && valid(request.resource.data);
+      allow delete: if false;
+    }
+    match /codeLog/{id} {
+      allow read: if keepsCode();
+      allow create: if keepsCode()
+        && request.resource.data.keys().hasOnly(['action', 'startsOn', 'code', 'by', 'at'])
+        && request.resource.data.action in ['added', 'changed', 'removed', 'set']
+        && request.resource.data.startsOn is string && request.resource.data.startsOn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.code is string && request.resource.data.code.matches('[0-9A-Za-z#*]{1,20}')
+        && request.resource.data.by == request.auth.token.email
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
     }
 
     // One per login (document id = login id). Anyone who logs in can ask to be linked to their lot;
