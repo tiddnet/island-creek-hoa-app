@@ -9,7 +9,8 @@ export type Lot = { address: string; owner: string; house: string | null; order:
 export type Vote = "yes" | "no" | "abstain"
 export type Outcome = "passed" | "failed"
 /** The tally frozen when the vote is closed, so later roll-call changes can't alter a decided motion. */
-export type MotionResult = { outcome: Outcome; yes: number; no: number; abstain: number; at: Timestamp }
+/** `recordedBy`: a board member entered the result afterwards (a vote taken before the app, or on paper). */
+export type MotionResult = { outcome: Outcome; yes: number; no: number; abstain: number; at: Timestamp; recordedBy?: string }
 export type Motion = {
   text: string
   created: number
@@ -105,6 +106,11 @@ export const setMotionPerson = (iso: string, id: string, field: "movedBy" | "sec
 export const closeVote = (iso: string, id: string, yes: number, no: number, abstain: number) =>
   updateDoc(ref(iso), {
     [`motions.${id}.result`]: { outcome: yes > no ? "passed" : "failed", yes, no, abstain, at: serverTimestamp() },
+  })
+/** A vote already taken (at a past meeting, or on paper): the board enters the counts afterwards. Same rule as closeVote. */
+export const recordResult = (iso: string, id: string, yes: number, no: number, abstain: number, by: string) =>
+  updateDoc(ref(iso), {
+    [`motions.${id}.result`]: { outcome: yes > no ? "passed" : "failed", yes, no, abstain, at: serverTimestamp(), recordedBy: by },
   })
 export const reopenVote = (iso: string, id: string) => updateDoc(ref(iso), { [`motions.${id}.result`]: deleteField() })
 export const setQuorum = (iso: string, quorum: number) => setDoc(ref(iso), { quorum }, { merge: true })

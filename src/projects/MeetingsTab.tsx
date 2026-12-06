@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { Stack } from "@/components/vita/layout"
 import { Heading, Text } from "@/components/vita/text"
-import { Button } from "@/components/vita/button"
+import { Button, ButtonSet } from "@/components/vita/button"
+import { NumberInput } from "@/components/vita/number-input"
 import { ContainedList, ContainedListItem } from "@/components/vita/contained-list"
 import { StatusIndicator } from "@/components/vita/status-indicator"
 import { Dropdown } from "@/components/vita/dropdown"
@@ -12,7 +13,8 @@ import { ConfirmModal, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter,
 import { Document, Link as LinkIcon } from "@/components/vita/icons"
 import { CalendarEvent } from "@/components/vita/pictograms"
 import { linkMotion, unlinkMotion, listMeetings, money, type Project, type MotionLink, type Bid } from "@/lib/projects"
-import type { Meeting } from "@/lib/meeting"
+import { recordResult, type Meeting } from "@/lib/meeting"
+import { useAccess } from "@/shared/SiteGate"
 import { formatDay } from "@/lib/dates"
 
 const kindLabel: Record<MotionLink["kind"], string> = {
@@ -29,6 +31,9 @@ export function MeetingsTab({ project, links, meetings, bids }: {
 }) {
   const [linking, setLinking] = useState(false)
   const [unlinking, setUnlinking] = useState<string | null>(null)
+  const [recording, setRecording] = useState<MotionLink | null>(null)
+  // Votes are the board's: the property manager sees results but doesn't enter them (meetings writes are board or owner).
+  const board = !!useAccess()?.board
 
   return (
     <Stack gap="md">
@@ -66,13 +71,19 @@ export function MeetingsTab({ project, links, meetings, bids }: {
                       <StatusIndicator kind={r.outcome === "passed" ? "success" : "error"} size="sm">
                         {r.outcome === "passed" ? "Passed" : "Failed"} {r.yes} to {r.no}
                         {r.abstain ? `, ${r.abstain} abstain` : ""}
+                        {r.recordedBy ? ` · entered by ${r.recordedBy}` : ""}
                       </StatusIndicator>
                     ) : m ? (
                       <StatusIndicator kind="pending" size="sm">Not voted yet</StatusIndicator>
                     ) : null}
                   </Stack>
                 }
-                action={<Button size="sm" variant="ghost" onClick={() => setUnlinking(id)}>Unlink</Button>}
+                action={
+                  <ButtonSet>
+                    {board && m && !r && <Button size="sm" variant="secondary" onClick={() => setRecording(l)}>Record result</Button>}
+                    <Button size="sm" variant="ghost" onClick={() => setUnlinking(id)}>Unlink</Button>
+                  </ButtonSet>
+                }
               >
                 {m?.text ?? (loaded ? "Motion removed from the roll call" : "Loading motion")}
               </ContainedListItem>
@@ -80,6 +91,7 @@ export function MeetingsTab({ project, links, meetings, bids }: {
           })}
         </ContainedList>
       )}
+      <RecordResult key={recording ? `${recording.date}/${recording.motionId}` : "closed"} link={recording} text={recording ? meetings[recording.date]?.motions?.[recording.motionId]?.text : undefined} onClose={() => setRecording(null)} />
       <LinkMotion project={project} bids={bids} open={linking} onOpenChange={setLinking} />
       <ConfirmModal
         open={unlinking !== null}
@@ -162,6 +174,48 @@ function LinkMotion({ project, bids, open, onOpenChange }: { project: Project; b
             onAction={() => linkMotion(project.id, { date: date!, motionId: motionId!, kind, ...(kind === "award" && { bidId }) })}
           >
             Link motion
+          </ModalAction>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  )
+}
+
+/** For a vote already taken, at a meeting before the app or on paper: the board enters the counts from the minutes. */
+function RecordResult({ link, text, onClose }: { link: MotionLink | null; text?: string; onClose: () => void }) {
+  const access = useAccess()
+  const [yes, setYes] = useState<number | null>(null)
+  const [no, setNo] = useState<number | null>(0)
+  const [abstain, setAbstain] = useState<number | null>(0)
+  const ready = yes != null && no != null && abstain != null && yes + no > 0
+  const passes = ready && yes! > no!
+  return (
+    <Modal open={!!link} onOpenChange={(o) => !o && onClose()}>
+      <ModalContent>
+        <ModalHeader
+          title="Record result"
+          description={link ? `${text ?? "Motion"}, at the ${formatDay(link.date)} meeting. Enter the vote from the minutes.` : undefined}
+        />
+        <ModalBody>
+          <Stack gap="md">
+            <NumberInput label="Yes" min={0} max={99} value={yes} onValueChange={setYes} />
+            <NumberInput label="No" min={0} max={99} value={no} onValueChange={setNo} />
+            <NumberInput label="Abstain" min={0} max={99} value={abstain} onValueChange={setAbstain} />
+            {ready ? (
+              <StatusIndicator kind={passes ? "success" : "error"} size="sm">
+                {passes ? `Passes ${yes} to ${no}` : `Fails ${yes} to ${no}`}
+              </StatusIndicator>
+            ) : (
+              <Text tone="muted">It passes with more yes than no votes.</Text>
+            )}
+          </Stack>
+        </ModalBody>
+        <ModalFooter>
+          <ModalAction
+            disabled={!ready || !access}
+            onAction={() => link && access && recordResult(link.date, link.motionId, yes!, no!, abstain!, access.user.email ?? "")}
+          >
+            Record result
           </ModalAction>
         </ModalFooter>
       </ModalContent>
