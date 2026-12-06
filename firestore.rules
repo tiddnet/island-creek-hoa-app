@@ -103,6 +103,15 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Last seen: each person stamps their own visits/{email} when they open the site (at most once per browser
+    // session). Only the board reads them, on the Members page.
+    match /visits/{email} {
+      allow get, list: if isBoard();
+      allow create, update: if verifiedEmail() && request.auth.token.email.lower() == email
+        && request.resource.data.keys().hasOnly(['lastSeen'])
+        && request.resource.data.lastSeen == request.time;
+    }
+
     // Property managers: same shape as boardMembers. Only the board adds or removes them.
     match /managers/{email} {
       allow get: if (verifiedEmail() && request.auth.token.email.lower() == email) || isStaff();

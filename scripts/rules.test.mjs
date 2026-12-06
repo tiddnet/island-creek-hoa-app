@@ -158,6 +158,16 @@ await t("manager can't record a paper proxy", assertFails(paper(pm, LOT2, "2027-
 await t("board removes the manager", assertSucceeds(deleteDoc(doc(todd, "managers", "pm@example.com"))))
 await t("removed manager can't read projects", assertFails(getDoc(doc(pm, "projects", "p1"))))
 
+// Last seen
+await t("anyone logged in stamps their own visit", assertSucceeds(setDoc(doc(ven, "visits", "ven@example.com"), { lastSeen: serverTimestamp() })))
+await t("can't stamp someone else's visit", assertFails(setDoc(doc(ven, "visits", "ann@example.com"), { lastSeen: serverTimestamp() })))
+await t("can't backdate a visit", assertFails(setDoc(doc(ven, "visits", "ven@example.com"), { lastSeen: Timestamp.fromMillis(0) })))
+await t("can't add other fields", assertFails(setDoc(doc(ven, "visits", "ven@example.com"), { lastSeen: serverTimestamp(), x: 1 })))
+await t("logged out can't stamp", assertFails(setDoc(doc(anon, "visits", "ven@example.com"), { lastSeen: serverTimestamp() })))
+await t("board lists visits", assertSucceeds(getDocs(collection(todd, "visits"))))
+await t("owner can't list visits", assertFails(getDocs(collection(ann, "visits"))))
+await t("vendor can't read own visit", assertFails(getDoc(doc(ven, "visits", "ven@example.com"))))
+
 // Board removal and lockout
 await t("board declines ann", assertSucceeds(updateDoc(doc(todd, "members", "ann"), { status: "declined", lots: [], decidedBy: "Todd@Example.com", decidedAt: serverTimestamp() })))
 await t("declined owner can't read roster", assertFails(getDocs(collection(ann, "roster"))))

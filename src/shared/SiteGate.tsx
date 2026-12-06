@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react"
+import { createContext, useContext, useEffect } from "react"
 import type { User } from "firebase/auth"
 import { PageHeader } from "@/components/vita/page-header"
 import { Container, Stack, Inline } from "@/components/vita/layout"
@@ -13,7 +13,7 @@ import { EmailLogin } from "@/shared/EmailLogin"
 import { AskToLink } from "@/shared/AskToLink"
 import { useUser, logOut } from "@/lib/auth"
 import { useIsBoard, useIsManager, useIsMaintenance, useIsRentalCompany } from "@/lib/projects"
-import { useMyMember } from "@/lib/members"
+import { useMyMember, stampVisit } from "@/lib/members"
 
 const base = import.meta.env.BASE_URL
 
@@ -39,6 +39,8 @@ export function SiteGate({ codes = false, children }: { codes?: boolean; childre
   const maintenance = useIsMaintenance(user)
   const rentalCompany = useIsRentalCompany(user)
   const { member, error } = useMyMember(user)
+  // For the board's "Last seen" on the Members page.
+  useEffect(() => { if (user) stampVisit(user) }, [user])
 
   const checking = board === undefined || manager === undefined || maintenance === undefined || rentalCompany === undefined
   if (user === undefined || (user && (checking || (!board && !manager && member === undefined && !error)))) {

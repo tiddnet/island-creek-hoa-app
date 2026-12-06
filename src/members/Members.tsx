@@ -23,8 +23,9 @@ import { useAccess } from "@/shared/SiteGate"
 import { useRoster, type Lot } from "@/lib/meeting"
 import { useProjects, emailKey } from "@/lib/projects"
 import {
-  useMembers, useBoardMembers, useManagers, useStanding, useVendors, linkLots, decline, blockVendor, unblock, addBoardMember, removeBoardMember,
-  addManager, removeManager, useMaintenance, addMaintenance, removeMaintenance, useRentalCompanies, addRentalCompany, removeRentalCompany, setPastDue, type Member, type Vendor, type BoardMember,
+  useMembers, useBoardMembers, useManagers, useVisits, useStanding, useVendors, linkLots, decline, blockVendor, unblock, addBoardMember, removeBoardMember,
+  addManager, removeManager, useMaintenance, addMaintenance, removeMaintenance, useRentalCompanies, addRentalCompany, removeRentalCompany, setPastDue,
+  type Member, type Vendor, type BoardMember,
 } from "@/lib/members"
 
 const day = (m: { toDate(): Date } | undefined) => m?.toDate().toLocaleDateString("en-US", { month: "short", day: "numeric" })
@@ -74,6 +75,7 @@ function MembersBody({ user }: { user: User }) {
             <TabsTrigger value="lots">Lots</TabsTrigger>
             <TabsTrigger value="vendors">Vendors</TabsTrigger>
             <TabsTrigger value="board">Board</TabsTrigger>
+            <TabsTrigger value="seen">Last seen</TabsTrigger>
           </TabsList>
         )}
         <TabsContent value="requests"><Requests user={user} members={members} lots={lots} /></TabsContent>
@@ -81,6 +83,7 @@ function MembersBody({ user }: { user: User }) {
         <TabsContent value="lots"><Lots user={user} members={members} lots={lots} /></TabsContent>
         <TabsContent value="vendors"><Vendors user={user} members={members} /></TabsContent>
         <TabsContent value="board"><Board user={user} /></TabsContent>
+        {board && <TabsContent value="seen"><LastSeen members={members} /></TabsContent>}
       </Stack>
     </Tabs>
   )
@@ -513,6 +516,38 @@ function People(p: {
         danger
         onConfirm={() => removing && p.remove(removing)}
       />
+    </Stack>
+  )
+}
+
+const seenAt = (d: Date) => {
+  const days = Math.floor((Date.now() - d.getTime()) / 864e5)
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+  if (days < 1 && new Date().getDate() === d.getDate()) return `Today, ${time}`
+  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(days > 300 && { year: "numeric" }) })}, ${time}`
+}
+
+/** Board only: when each person last opened the site. Counted once per browser session. */
+function LastSeen({ members }: { members: Member[] }) {
+  const { visits, error } = useVisits()
+  if (error === "denied") return <RulesNotPublished />
+  if (error) return <InlineNotification kind="error" title="Can't load visits." subtitle="Check your connection and reload the page." />
+  if (!visits) return <InlineLoading description="Loading visits" />
+  const names = Object.fromEntries(members.filter((m) => m.email).map((m) => [emailKey(m.email!), m.name]))
+  return (
+    <Stack gap="lg">
+      {visits.length === 0 ? (
+        <EmptyState pictogram={Group} title="No visits yet" description="Each time someone opens the site, their visit shows here." />
+      ) : (
+        <ContainedList label="Last seen">
+          {visits.map((v) => (
+            <ContainedListItem key={v.email} icon={UserIcon} subtitle={names[v.email] ? v.email : undefined} action={<Text tone="muted">{v.lastSeen ? seenAt(v.lastSeen.toDate()) : "—"}</Text>}>
+              {names[v.email] || v.email}
+            </ContainedListItem>
+          ))}
+        </ContainedList>
+      )}
+      <Text tone="muted">When each person last opened the site, counted once per visit. Vendors on a bid page aren't counted. Only board members can see this.</Text>
     </Stack>
   )
 }
