@@ -9,7 +9,7 @@
  *   - Every library file is private to the HOA account. Nothing is shared by link: files reach the site
  *     only through download(), for a member (governing documents) or a board member (everything else).
  *   - Only files inside the library folder this script created can be listed, downloaded or replaced.
- *   - Uploads are PDFs only, at most 10 MB, and a vendor can upload only while their project's bidding is open.
+ *   - Uploads are PDF, Word, Excel, JPG or PNG files (checked by their first bytes), at most 10 MB, and a vendor can upload only while their project's bidding is open.
  *
  *   - The calendar holds only what the board puts on it: the next owners' meeting and its notice deadlines.
  *
@@ -305,27 +305,54 @@ function download(req) {
   return { name: name, mimeType: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) }
 }
 
-/** Decodes an uploaded PDF and checks its size and signature. */
-function pdfBlob(data, name) {
-  if (typeof data !== 'string' || data.length > Math.ceil(MAX_BYTES / 3) * 4 + 4) fail('too-large', 'PDFs can be up to 10 MB')
+/**
+ * What can be uploaded: PDFs, Word and Excel files (new and old formats), and photos. Each is checked by its first
+ * bytes as well as its name, so a renamed file of another kind is refused.
+ */
+const FILE_TYPES = {
+  pdf: { mime: 'application/pdf', magic: [0x25, 0x50, 0x44, 0x46] }, // %PDF
+  docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', magic: [0x50, 0x4b, 0x03, 0x04] }, // zip
+  xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', magic: [0x50, 0x4b, 0x03, 0x04] },
+  doc: { mime: 'application/msword', magic: [0xd0, 0xcf, 0x11, 0xe0] }, // OLE
+  xls: { mime: 'application/vnd.ms-excel', magic: [0xd0, 0xcf, 0x11, 0xe0] },
+  jpg: { mime: 'image/jpeg', magic: [0xff, 0xd8, 0xff] },
+  jpeg: { mime: 'image/jpeg', magic: [0xff, 0xd8, 0xff] },
+  png: { mime: 'image/png', magic: [0x89, 0x50, 0x4e, 0x47] },
+}
+const TOO_LARGE = 'Files can be up to 10 MB'
+const WRONG_TYPE = 'Upload a PDF, Word or Excel file, or a photo (JPG or PNG)'
+
+function extension(name) {
+  const m = /\.([A-Za-z0-9]{2,5})$/.exec(String(name || ''))
+  return m ? m[1].toLowerCase() : ''
+}
+
+/** Decodes an uploaded file and checks its size, type and signature. `name` must already end in its extension. */
+function fileBlob(data, name) {
+  if (typeof data !== 'string' || data.length > Math.ceil(MAX_BYTES / 3) * 4 + 4) fail('too-large', TOO_LARGE)
   const bytes = Utilities.base64Decode(data)
-  if (bytes.length === 0 || bytes.length > MAX_BYTES) fail('too-large', 'PDFs can be up to 10 MB')
-  // Every PDF starts with "%PDF".
-  if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) fail('not-pdf', 'Only PDF files can be uploaded')
-  return Utilities.newBlob(bytes, 'application/pdf', name)
+  if (bytes.length === 0 || bytes.length > MAX_BYTES) fail('too-large', TOO_LARGE)
+  const type = FILE_TYPES[extension(name)]
+  if (!type) fail('wrong-type', WRONG_TYPE)
+  // base64Decode gives signed bytes; compare as unsigned.
+  for (let i = 0; i < type.magic.length; i++) {
+    if ((bytes[i] & 0xff) !== type.magic[i]) fail('wrong-type', WRONG_TYPE)
+  }
+  return Utilities.newBlob(bytes, type.mime, name)
 }
 
-function cleanName(name, fallback) {
-  const base = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
-  const n = base || fallback
-  return /\.pdf$/i.test(n) ? n : n + '.pdf'
+/** A safe file name ending in the uploaded file's own extension (PDF if it has none). */
+function cleanName(name, fallback, original) {
+  const ext = extension(original || name) || 'pdf'
+  const base = String(name || '').replace(/\.[A-Za-z0-9]{2,5}$/, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+  return (base || fallback) + '.' + ext
 }
 
-/** Board only: adds a PDF to any library folder (a paper or emailed proposal goes in Vendor quotes). */
+/** Board only: adds a file to any library folder (a paper or emailed proposal goes in Vendor quotes). */
 function uploadToLibrary(req) {
   const user = requireBoard(req.idToken)
   const key = String(req.folder || '')
-  const file = folderFor(key).createFile(pdfBlob(req.data, cleanName(req.name, 'Document')))
+  const file = folderFor(key).createFile(fileBlob(req.data, cleanName(req.name, 'Document')))
   file.setDescription('Uploaded by ' + user.email)
   return { id: file.getId(), name: file.getName() }
 }
@@ -350,7 +377,7 @@ function uploadBidQuote(req) {
   const title = page.title && page.title.stringValue ? page.title.stringValue : projectId
   const folder = projectFolder(projectId, title)
   const company = String(req.company || '').trim()
-  const blob = pdfBlob(req.data, cleanName((company || user.email) + ' quote', 'Quote'))
+  const blob = fileBlob(req.data, cleanName((company || user.email) + ' quote', 'Quote', req.name))
 
   // Replace this vendor's earlier upload, found by the login id kept in the file's description.
   const mark = 'vendor:' + user.uid

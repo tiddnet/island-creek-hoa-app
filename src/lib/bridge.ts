@@ -10,6 +10,9 @@ export const BRIDGE_URL: string = "https://script.google.com/macros/s/AKfycbxGY6
 export const bridgeReady = BRIDGE_URL !== ""
 
 export const MAX_PDF_MB = 10
+/** What the bridge accepts (apps-script/Code.gs FILE_TYPES): PDF, Word, Excel and photos. For a file picker's accept. */
+export const UPLOAD_ACCEPT = ".pdf,.docx,.doc,.xlsx,.xls,.jpg,.jpeg,.png"
+export const UPLOAD_KINDS = "PDF, Word, Excel, JPG or PNG"
 
 export class BridgeError extends Error {
   constructor(public code: string, message: string) {
@@ -67,7 +70,8 @@ export function toBase64(file: File): Promise<string> {
 
 /** Checks a picked file before sending it. Returns the problem in words, or null. */
 export function pdfProblem(file: File): string | null {
-  if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) return "Only PDF files can be uploaded. Save it as a PDF and try again."
+  const ext = /\.([A-Za-z0-9]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? ""
+  if (!UPLOAD_ACCEPT.split(",").includes(`.${ext}`)) return `This kind of file can't be uploaded. Use a ${UPLOAD_KINDS} file.`
   if (file.size > MAX_PDF_MB * 1024 * 1024) return `This file is larger than ${MAX_PDF_MB} MB. Make it smaller and try again.`
   return null
 }
@@ -79,7 +83,7 @@ export async function uploadToLibrary(folder: FolderKey, file: File, user: User)
 
 /** A vendor's written quote, saved to the HOA's Drive in the project's folder. */
 export async function uploadBidQuote(projectId: string, company: string, file: File, user: User) {
-  return callBridge<{ id: string; name: string }>("uploadBidQuote", { projectId, company, data: await toBase64(file) }, user)
+  return callBridge<{ id: string; name: string }>("uploadBidQuote", { projectId, company, name: file.name, data: await toBase64(file) }, user)
 }
 
 /**
@@ -92,8 +96,11 @@ export async function openLibraryFile(fileId: string, user: User) {
     const f = await callBridge<{ name: string; mimeType: string; data: string }>("download", { fileId }, user)
     const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))
     const url = URL.createObjectURL(new Blob([bytes], { type: f.mimeType }))
-    if (tab) tab.location.href = url
+    // PDFs and photos open in the tab; Word and Excel files download, to open in Word, Excel or Google Docs.
+    const viewable = f.mimeType === "application/pdf" || f.mimeType.startsWith("image/")
+    if (tab && viewable) tab.location.href = url
     else {
+      tab?.close()
       const a = document.createElement("a")
       a.href = url
       a.download = f.name

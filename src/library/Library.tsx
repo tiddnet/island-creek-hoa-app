@@ -17,7 +17,7 @@ import { EmailLogin } from "@/shared/EmailLogin"
 import { useUser, logOut } from "@/lib/auth"
 import { useIsBoard } from "@/lib/projects"
 import {
-  bridgeReady, useLibrary, uploadToLibrary, openLibraryFile, pdfProblem, MAX_PDF_MB, BridgeError,
+  bridgeReady, useLibrary, uploadToLibrary, openLibraryFile, pdfProblem, MAX_PDF_MB, UPLOAD_ACCEPT, UPLOAD_KINDS, BridgeError,
   type FolderKey, type LibraryFile,
 } from "@/lib/bridge"
 
@@ -95,7 +95,7 @@ const folderLabel: Record<FolderKey, string> = {
 const emptyCopy: Record<FolderKey, { title: string; description: string }> = {
   governing: { title: "No governing documents yet", description: "Add the bylaws, the Declaration and the Articles of Incorporation as PDFs so every confirmed owner can read them." },
   minutes: { title: "No minutes yet", description: "Add approved minutes as PDFs. Only board members can see this folder." },
-  quotes: { title: "No vendor quotes yet", description: "Quotes vendors upload on a bid page appear here, in a folder for each project. Add proposals that came by email or mail as PDFs." },
+  quotes: { title: "No vendor quotes yet", description: "Quotes vendors upload on a bid page appear here, in a folder for each project. Add proposals that came by email or mail." },
   projects: { title: "No project files yet", description: "Add contracts, plans and other project paperwork as PDFs. Only board members can see this folder." },
 }
 
@@ -184,9 +184,9 @@ function AddPdf({ folder, user, onAdded }: { folder: FolderKey; user: User; onAd
   return (
     <FileUploader
       variant="button"
-      label="Add a PDF"
-      description={`PDF only, up to ${MAX_PDF_MB} MB.${folder === "governing" ? " Owners the board has confirmed can read files in this folder." : ""}`}
-      accept=".pdf,application/pdf"
+      label="Add a file"
+      description={`${UPLOAD_KINDS}, up to ${MAX_PDF_MB} MB.${folder === "governing" ? " Owners the board has confirmed can read files in this folder." : ""}`}
+      accept={UPLOAD_ACCEPT}
       maxSizeMb={MAX_PDF_MB}
       files={uploads}
       onFilesAdded={add}

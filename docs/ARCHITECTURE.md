@@ -181,7 +181,7 @@ downloads and forwards, is outside what the app can control.
 ## The HOA Google account bridge (files)
 
 The HOA has a shared Google account. Its Drive holds the **Library** (bylaws and rules, minutes, project
-files) and vendors' quote PDFs, instead of Firebase Storage, which would need the paid Blaze plan.
+files) and vendors' quote files, instead of Firebase Storage, which would need the paid Blaze plan.
 
 ```
  browser ──(Firebase ID token + action, POST text/plain)──▶ Apps Script web app (runs as HOA account)
