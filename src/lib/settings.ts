@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
-import { doc, onSnapshot, setDoc, arrayUnion, arrayRemove, serverTimestamp, type Timestamp } from "firebase/firestore"
+import { doc, onSnapshot, setDoc, arrayUnion, arrayRemove, serverTimestamp, deleteField, type Timestamp } from "firebase/firestore"
+import type { NoticeMethod, MeetingKind } from "@/lib/notice"
 import { db } from "@/lib/firebase"
 
 export type AgendaItem = { id: string; text: string }
@@ -12,13 +13,20 @@ export type BoardSettings = {
   /** Start time ("HH:mm", Eastern) and place of the next owners' meeting, for the notice and the calendar. */
   meetingTime?: string
   meetingPlace?: string
+  /** Regular (annual or scheduled), special, or reconvened after a meeting adjourned for lack of quorum (bylaws 3.6). */
+  meetingKind?: MeetingKind
+  /** For a reconvened meeting: the date of the meeting that adjourned without quorum. */
+  adjournedFrom?: string
+  /** Notice the board sent outside the app (for a meeting announced before the app had this page). */
+  noticeSentOn?: string
+  noticeMethod?: NoticeMethod
   /** What was last put on the HOA Google Calendar, so the page can tell when it's out of date. */
   calendar?: { key: string; at: Timestamp; url?: string }
 }
 
 /** Everything the calendar entry shows. When this changes, the calendar needs updating. */
 export const calendarKey = (s: BoardSettings) =>
-  JSON.stringify([s.nextMeeting ?? "", s.meetingTime ?? "", s.meetingPlace ?? "", (s.agenda ?? []).map((a) => a.text)])
+  JSON.stringify([s.nextMeeting ?? "", s.meetingTime ?? "", s.meetingPlace ?? "", (s.agenda ?? []).map((a) => a.text), s.meetingKind ?? "regular"])
 
 const ref = doc(db, "settings", "board")
 
@@ -33,6 +41,10 @@ export const setElectronicProxies = (on: boolean) => setDoc(ref, { electronicPro
 export const setNextMeeting = (iso: string) => setDoc(ref, { nextMeeting: iso, agenda: [] }, { merge: true })
 export const setMeetingTime = (time: string) => setDoc(ref, { meetingTime: time }, { merge: true })
 export const setMeetingPlace = (place: string) => setDoc(ref, { meetingPlace: place }, { merge: true })
+export const setMeetingKind = (kind: MeetingKind) => setDoc(ref, { meetingKind: kind }, { merge: true })
+export const setAdjournedFrom = (iso: string) => setDoc(ref, { adjournedFrom: iso }, { merge: true })
+export const setNoticeSent = (sentOn: string, method: NoticeMethod) => setDoc(ref, { noticeSentOn: sentOn, noticeMethod: method }, { merge: true })
+export const clearNoticeSent = () => setDoc(ref, { noticeSentOn: deleteField(), noticeMethod: deleteField() }, { merge: true })
 export const markCalendarSynced = (key: string, url: string) => setDoc(ref, { calendar: { key, at: serverTimestamp(), url } }, { merge: true })
 export const addAgendaItem = (text: string) =>
   setDoc(ref, { agenda: arrayUnion({ id: "a" + Date.now(), text }) }, { merge: true })

@@ -21,10 +21,16 @@ import { StatusIndicator } from "@/components/vita/status-indicator"
 import { Tag } from "@/components/vita/tag"
 import {
   useSettings, setElectronicProxies, setNextMeeting, setMeetingTime, setMeetingPlace, markCalendarSynced, calendarKey,
+  setNoticeSent, clearNoticeSent, setMeetingKind, setAdjournedFrom,
   addAgendaItem, removeAgendaItem, PROXY_AMENDMENT, type AgendaItem, type BoardSettings,
 } from "@/lib/settings"
 import { fromIso, toIso, formatDay } from "@/lib/dates"
-import { noticeWindow, earliestMeeting, MEETING_TIMES, timeLabel } from "@/lib/notice"
+import {
+  noticeWindow, earliestMeeting, MEETING_TIMES, timeLabel, checkSentNotice, noticeMethodLabel, type NoticeMethod,
+  meetingKindLabel, daysBetween, RECONVENE_MAX_DAYS, type MeetingKind,
+} from "@/lib/notice"
+import { Checkbox } from "@/components/vita/checkbox"
+import { RadioGroup, RadioButton } from "@/components/vita/radio-button"
 import { bridgeReady, syncMeetingToCalendar } from "@/lib/bridge"
 import type { User } from "firebase/auth"
 
@@ -46,10 +52,14 @@ function SettingsBody({ user }: { user: User }) {
   const [text, setText] = useState("")
   const [removing, setRemoving] = useState<AgendaItem | null>(null)
   const [pendingDate, setPendingDate] = useState<string | null>(null)
+  const [recording, setRecording] = useState(false)
 
   if (error) return <InlineNotification kind="error" title="Can't reach board settings." subtitle="Check your connection and reload the page." />
   if (!settings) return <InlineLoading description="Loading board settings" />
   const agenda = settings.agenda ?? []
+  const noticeSent = recording || !!settings.noticeSentOn
+  const kind: MeetingKind = settings.meetingKind ?? "regular"
+  const reconvened = kind === "reconvened"
 
   return (
     <>
@@ -57,11 +67,52 @@ function SettingsBody({ user }: { user: User }) {
         <Stack gap="md">
           <Heading level={2}>Next owners' meeting</Heading>
           <Text tone="muted">Owners filing a directed proxy choose their vote on each agenda item. Post the agenda before the meeting notice goes out.</Text>
+          <RadioGroup legend="Kind of meeting" value={kind} onValueChange={(v) => setMeetingKind(v as MeetingKind)}>
+            {(Object.keys(meetingKindLabel) as MeetingKind[]).map((k) => (
+              <RadioButton
+                key={k}
+                value={k}
+                label={meetingKindLabel[k]}
+                helperText={
+                  k === "special"
+                    ? "Only business named in the notice can be taken up (bylaws 3.4)."
+                    : k === "reconvened"
+                      ? "Follows a meeting adjourned for lack of quorum. Quorum is 26% (bylaws 3.6)."
+                      : undefined
+                }
+              />
+            ))}
+          </RadioGroup>
+          {reconvened && (
+            <div className="max-w-80">
+              <DatePicker
+                label="Meeting that adjourned without quorum"
+                maxDate={new Date()}
+                value={settings.adjournedFrom ? fromIso(settings.adjournedFrom) : undefined}
+                onValueChange={(d) => d && setAdjournedFrom(toIso(d))}
+              />
+            </div>
+          )}
+          <Checkbox
+            label="Notice already went out"
+            helperText="For a meeting the board announced outside this app. Record when and how, and the date can be sooner than 10 days away."
+            checked={noticeSent}
+            onCheckedChange={(v) => {
+              setRecording(v === true)
+              if (v !== true && settings.noticeSentOn) clearNoticeSent()
+            }}
+          />
           <div className="max-w-80">
             <DatePicker
               label="Meeting date"
-              helperText="At least 10 days away, so notice can go out in time (bylaws 3.5)."
-              minDate={earliestMeeting()}
+              helperText={
+                reconvened
+                  ? "No minimum notice if this date was announced before the first meeting adjourned."
+                  : noticeSent
+                    ? "The notice you record below is checked against this date."
+                    : "At least 10 days away, so notice can go out in time (bylaws 3.5)."
+              }
+              minDate={noticeSent || reconvened ? new Date() : earliestMeeting()}
               value={settings.nextMeeting ? fromIso(settings.nextMeeting) : undefined}
               onValueChange={(d) => {
                 if (!d) return
@@ -73,10 +124,17 @@ function SettingsBody({ user }: { user: User }) {
               }}
             />
           </div>
+          {noticeSent && <NoticeSent settings={settings} />}
           {settings.nextMeeting && (
             <>
               <MeetingDetails settings={settings} />
-              <NoticeDeadlines meeting={settings.nextMeeting} />
+              {reconvened ? (
+                <ReconvenedNotice settings={settings} />
+              ) : settings.noticeSentOn && settings.noticeMethod ? (
+                <SentNoticeCheck meeting={settings.nextMeeting} sentOn={settings.noticeSentOn} method={settings.noticeMethod} />
+              ) : (
+                !noticeSent && <NoticeDeadlines meeting={settings.nextMeeting} />
+              )}
               <form
                 className="flex flex-col gap-2 sm:flex-row sm:items-end"
                 onSubmit={(e) => {
@@ -201,7 +259,7 @@ function NoticeDeadlines({ meeting }: { meeting: string }) {
         ]}
       />
       <Text variant="footnote" tone="muted">
-        Bylaws 3.5 need notice 10 to 60 days before an owners' meeting. Email notice counts only for owners who gave an email for notices, and needs 30 days (N.C. G.S. 55A-7-05). Everyone else gets it by mail or by hand.
+        Bylaws 3.5 need notice 10 to 60 days before an owners' meeting. N.C. G.S. 55A-7-05 asks 30 days for notice sent any way other than first-class mail; the app treats email that way to be safe. Email can go only to owners who gave an address for notices; everyone else gets it by mail or by hand.
       </Text>
     </Stack>
   )
@@ -224,6 +282,7 @@ function CalendarSync({ settings, user }: { settings: BoardSettings; user: User 
           place: settings.meetingPlace ?? "",
           agenda: (settings.agenda ?? []).map((a) => a.text),
           siteUrl: new URL(import.meta.env.BASE_URL, location.origin).href,
+          kind: settings.meetingKind ?? "regular",
         },
         user,
       )
@@ -260,6 +319,83 @@ function CalendarSync({ settings, user }: { settings: BoardSettings; user: User 
       {settings.calendar?.url && (
         <Link href={settings.calendar.url} external>Open the HOA calendar</Link>
       )}
+    </Stack>
+  )
+}
+
+/** When and how the board sent notice outside the app. Both save as soon as they're set. */
+function NoticeSent({ settings }: { settings: BoardSettings }) {
+  const [method, setMethod] = useState<NoticeMethod>(settings.noticeMethod ?? "mail")
+  const save = (sentOn: string | undefined, m: NoticeMethod) => {
+    if (sentOn) setNoticeSent(sentOn, m)
+  }
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <div className="max-w-80">
+        <DatePicker
+          label="Notice sent on"
+          maxDate={new Date()}
+          value={settings.noticeSentOn ? fromIso(settings.noticeSentOn) : undefined}
+          onValueChange={(d) => d && save(toIso(d), method)}
+        />
+      </div>
+      <RadioGroup
+        legend="How it went out"
+        value={method}
+        onValueChange={(v) => {
+          setMethod(v as NoticeMethod)
+          save(settings.noticeSentOn, v as NoticeMethod)
+        }}
+      >
+        {(Object.keys(noticeMethodLabel) as NoticeMethod[]).map((m) => (
+          <RadioButton key={m} value={m} label={noticeMethodLabel[m]} />
+        ))}
+      </RadioGroup>
+    </div>
+  )
+}
+
+/** The recorded notice, checked against the meeting date. A record, so it warns rather than blocks. */
+function SentNoticeCheck({ meeting, sentOn, method }: { meeting: string; sentOn: string; method: NoticeMethod }) {
+  const check = checkSentNotice(meeting, sentOn, method)
+  return (
+    <Stack gap="sm">
+      <Heading level={3}>Meeting notice</Heading>
+      <InlineNotification
+        kind={check.ok ? "success" : "warning"}
+        title={`Sent ${formatDay(sentOn)}, ${noticeMethodLabel[method].toLowerCase()}`}
+        subtitle={check.message}
+      />
+    </Stack>
+  )
+}
+
+/** A reconvened meeting: notice rules from G.S. 55A-7-05(d) and 55A-7-07(e), and the lower quorum from bylaws 3.6. */
+function ReconvenedNotice({ settings }: { settings: BoardSettings }) {
+  const gap = settings.adjournedFrom && settings.nextMeeting ? daysBetween(settings.adjournedFrom, settings.nextMeeting) : null
+  const tooLate = gap !== null && gap > RECONVENE_MAX_DAYS
+  return (
+    <Stack gap="sm">
+      <Heading level={3}>Meeting notice</Heading>
+      {tooLate ? (
+        <InlineNotification
+          kind="warning"
+          title={`${gap} days after the meeting that adjourned`}
+          subtitle="More than 120 days after the original date, the board must set a new record date (G.S. 55A-7-07(e)), and full notice then goes to every owner, 10 to 60 days ahead."
+        />
+      ) : (
+        <Text>
+          No new notice is needed if the new date, time and place were announced at the meeting before it adjourned (G.S. 55A-7-05(d)). Bylaws 3.6 sets no notice period of its own. If they weren't announced, send notice to every owner.
+        </Text>
+      )}
+      {settings.noticeSentOn && settings.noticeMethod && settings.nextMeeting && (
+        <InlineNotification
+          kind="success"
+          title={`Sent ${formatDay(settings.noticeSentOn)}, ${noticeMethodLabel[settings.noticeMethod].toLowerCase()}`}
+          subtitle={checkSentNotice(settings.nextMeeting, settings.noticeSentOn, settings.noticeMethod, true).message}
+        />
+      )}
+      <Text variant="footnote" tone="muted">Quorum at this meeting is 26% of lots (bylaws 3.6). The roll call uses it on the meeting day.</Text>
     </Stack>
   )
 }

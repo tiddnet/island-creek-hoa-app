@@ -348,10 +348,13 @@ function syncNextMeeting(req) {
   if (siteUrl) lines.push(siteUrl + 'proxy.html')
 
   const ids = []
-  const meeting = cal.createEvent("Owners' meeting", start, end, { location: place, description: lines.join('\n') })
+  // A reconvened meeting (bylaws 3.6) needs no notice when announced at the first meeting, so no deadlines.
+  const reconvened = req.kind === 'reconvened'
+  const meeting = cal.createEvent(reconvened ? "Owners' meeting (reconvened)" : "Owners' meeting", start, end, { location: place, description: lines.join('\n') })
   ids.push(meeting.getId())
 
   const deadline = function (title, days, detail) {
+    if (reconvened) return
     const d = Utilities.parseDate(date, TIME_ZONE, 'yyyy-MM-dd')
     d.setDate(d.getDate() - days)
     if (d.getTime() < Date.now() - 24 * 60 * 60 * 1000) return
