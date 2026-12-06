@@ -197,11 +197,21 @@ service cloud.firestore {
                     && str(d.quoteFile, 'id', 1, 200) && str(d.quoteFile, 'name', 1, 200)));
         }
         function validBid(d) {
-          return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
-                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'notes', 'submittedAt', 'updatedAt'])
-            && d.keys().hasAll(['company', 'contactName', 'email', 'price', 'submittedAt'])
+          return vendorKeys(d)
             && d.email == request.auth.token.email
             && bidFields(d);
+        }
+        function vendorKeys(d) {
+          return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
+                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'notes', 'submittedAt', 'updatedAt', 'updatedBy'])
+            && d.keys().hasAll(['company', 'contactName', 'email', 'price', 'submittedAt']);
+        }
+        // A board member updates a vendor's bid from an emailed revision: new total, new quote, notes. The vendor's
+        // email stays, and the bid records who changed it.
+        function boardUpdatesVendorBid(d) {
+          return isBoard() && !boardEntered() && vendorKeys(d) && bidFields(d)
+            && d.email == resource.data.email
+            && d.updatedBy == request.auth.token.email;
         }
         // A bid that came by email or on paper, entered by a board member. Its id starts with "board-", which a
         // login id never does, and it records who entered it. Bidding needn't be open: it's entered after the fact.
@@ -223,7 +233,8 @@ service cloud.firestore {
           && request.resource.data.submittedAt == request.time && !('updatedAt' in request.resource.data);
         allow update: if ((verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
                            && validBid(request.resource.data))
-                          || (isBoard() && boardEntered() && validBoardBid(request.resource.data)))
+                          || (isBoard() && boardEntered() && validBoardBid(request.resource.data))
+                          || boardUpdatesVendorBid(request.resource.data))
           && request.resource.data.submittedAt == resource.data.submittedAt
           && request.resource.data.updatedAt == request.time;
         // Only a bid the board entered can be removed, by the board (a vendor's own bid is their record).

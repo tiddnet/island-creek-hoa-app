@@ -70,6 +70,8 @@ export type Bid = BidFields & {
   /** Set on a bid a board member entered (it came by email or on paper): who entered it, and the day it was received. */
   enteredBy?: string
   receivedOn?: string
+  /** A board member who changed a vendor's bid (for example from an emailed revision). */
+  updatedBy?: string
 }
 /** What a board member enters for a bid that came by email or on paper. */
 export type RecordedBidFields = Omit<BidFields, "email"> & { email: string; receivedOn: string }
@@ -296,6 +298,9 @@ export const recordBid = (projectId: string, by: User, fields: RecordedBidFields
     { ...fields, enteredBy: by.email, ...(existingId ? { updatedAt: serverTimestamp() } : { submittedAt: serverTimestamp() }) },
     { merge: !!existingId },
   )
+/** Board only: changes a vendor's own bid from an emailed revision. Their email and the day they sent it stay. */
+export const updateVendorBid = (projectId: string, by: User, bidId: string, fields: Omit<RecordedBidFields, "email" | "receivedOn">) =>
+  updateDoc(doc(bidsRef(projectId), bidId), { ...fields, updatedBy: by.email, updatedAt: serverTimestamp() })
 export const deleteRecordedBid = (projectId: string, bidId: string) => deleteDoc(doc(bidsRef(projectId), bidId))
 
 export const submitBid = (projectId: string, user: User, fields: BidFields, existing: boolean) =>

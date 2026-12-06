@@ -21,7 +21,7 @@ import { FileUploader, type UploadFile } from "@/components/vita/file-uploader"
 import { Add, Copy, Launch } from "@/components/vita/icons"
 import { Receipt } from "@/components/vita/pictograms"
 import {
-  useBidRequest, openBids, closeBids, updateBidRequest, closingTime, proposeAward, bidPageUrl, money, recordBid, deleteRecordedBid,
+  useBidRequest, openBids, closeBids, updateBidRequest, closingTime, proposeAward, bidPageUrl, money, recordBid, updateVendorBid, deleteRecordedBid,
   type Project, type Bid, type BidRequest, type QuoteFile, type RecordedBidFields,
 } from "@/lib/projects"
 import { toIso, fromIso } from "@/lib/dates"
@@ -220,17 +220,18 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
               ...(b.insurance || b.insured ? [{ id: "insurance", cells: ["Insurance", b.insurance || "Insured"] }] : []),
               { id: "notes", cells: ["Notes", <span key="n" className="whitespace-pre-wrap">{b.notes || "—"}</span>] },
               ...(b.enteredBy ? [{ id: "entered", cells: ["Entered by", b.enteredBy] }] : []),
+              ...(b.updatedBy ? [{ id: "changedBy", cells: ["Changed by", `${b.updatedBy} (board)`] }] : []),
               ...(b.updatedAt ? [{ id: "updated", cells: ["Last changed", b.updatedAt.toDate().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })] }] : []),
             ]}
           />
         )}
         rowActions={(b) => {
           const award = b.id === project.awarded?.bidId ? null : <Button size="sm" variant="ghost" onClick={() => setAwarding(b)}>Propose award</Button>
-          if (!b.enteredBy) return award
+          // Any bid can be changed by the board when a vendor emails a revision; only bids the board entered can be removed.
           return (
             <ButtonSet>
               <Button size="sm" variant="ghost" onClick={() => setRecording(b)}>Edit</Button>
-              {b.id !== project.awarded?.bidId && <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(b)}>Remove</Button>}
+              {b.enteredBy && b.id !== project.awarded?.bidId && <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(b)}>Remove</Button>}
               {award}
             </ButtonSet>
           )
@@ -287,9 +288,16 @@ function RecordBid({ project, bid, open, onClose }: { project: Project; bid: Bid
     )
   }
 
+  // A vendor's own bid (sent from the bid page) keeps their email and the day they sent it.
+  const vendorsOwn = !!bid && !bid.enteredBy
   const save = async () => {
     const clean = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])) as RecordedBidFields
-    await recordBid(project.id, user!, { ...clean, price: price!, receivedOn: received ? toIso(received) : "" }, bid?.id)
+    if (vendorsOwn) {
+      const { email: _email, receivedOn: _received, ...rest } = clean
+      await updateVendorBid(project.id, user!, bid.id, { ...rest, price: price! })
+    } else {
+      await recordBid(project.id, user!, { ...clean, price: price!, receivedOn: received ? toIso(received) : "" }, bid?.id)
+    }
     onClose()
   }
 
@@ -298,17 +306,21 @@ function RecordBid({ project, bid, open, onClose }: { project: Project; bid: Bid
       <ModalContent size="lg">
         <ModalHeader
           title={bid ? `Edit ${bid.company}'s bid` : "Record a bid"}
-          description="For a bid that came by email, by phone or on paper. It's marked as entered by the board."
+          description={
+            vendorsOwn
+              ? `For a revision ${bid.company} sent by email: a new total, a new quote or notes. The bid shows you changed it.`
+              : bid ? "Update it when the vendor sends a revision." : "For a bid that came by email, by phone or on paper. It's marked as entered by the board."
+          }
         />
         <ModalBody scroll>
           <Stack gap="md">
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInput label="Company" maxLength={120} value={f.company} onChange={(e) => set("company")(e.target.value)} />
               <TextInput label="Contact name" maxLength={120} value={f.contactName} onChange={(e) => set("contactName")(e.target.value)} />
-              <TextInput label="Email" optional type="email" maxLength={200} value={f.email} onChange={(e) => set("email")(e.target.value)} />
+              {!vendorsOwn && <TextInput label="Email" optional type="email" maxLength={200} value={f.email} onChange={(e) => set("email")(e.target.value)} />}
               <TextInput label="Phone" optional type="tel" maxLength={40} value={f.phone} onChange={(e) => set("phone")(e.target.value)} />
               <NumberInput label="Total price" unit="USD" min={0} step={100} value={price} onValueChange={setPrice} helperText="The total from the quote." />
-              <DatePicker label="Received" optional value={received} onValueChange={setReceived} maxDate={today} />
+              {!vendorsOwn && <DatePicker label="Received" optional value={received} onValueChange={setReceived} maxDate={today} />}
             </div>
             {bridgeReady && (
               f.quoteFile ? (
