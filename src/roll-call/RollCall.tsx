@@ -20,11 +20,13 @@ import { SiteNav } from "@/shared/SiteNav"
 import { Home, Time, Copy } from "@/components/vita/icons"
 import { usePhone } from "@/components/vita/hooks/use-media"
 import {
-  DEFAULT_QUORUM, today, useRoster, useMeeting, verifiedDate, setPresent, setQuorum, clearPresent,
+  quorumFor, today, useRoster, useMeeting, verifiedDate, setPresent, setQuorum, clearPresent,
   saveNotes, addMotion, removeMotion, castVote, callToOrder, undoCallToOrder, adjourn, reopenMeeting,
   setMotionPerson, closeVote, reopenVote, type Lot, type Meeting, type Motion, type Vote,
 } from "@/lib/meeting"
 import type { Timestamp } from "firebase/firestore"
+import { useSettings, type AgendaItem } from "@/lib/settings"
+import { useProxies, proxyCounts, holderLabel, type Proxy } from "@/lib/proxies"
 
 const { iso, display } = today()
 
@@ -40,6 +42,10 @@ function formatDay(d: string) {
 export function RollCall() {
   const { lots, error: rosterError } = useRoster()
   const { meeting, error: meetingError } = useMeeting(iso)
+  // Settings and proxies are extras: if they can't load (for example, before the new Firestore rules
+  // are published), the roll call still works without them.
+  const { settings, error: settingsError } = useSettings()
+  const { proxies, error: proxyError } = useProxies(iso)
   const [confirmClear, setConfirmClear] = useState(false)
   // On a phone the "Present" label crowds out the address, which is what people scan for; the switch shows the state.
   const phone = usePhone()
@@ -51,7 +57,7 @@ export function RollCall() {
       </Container>
     )
   }
-  if (!lots || !meeting) {
+  if (!lots || !meeting || (!settings && !settingsError) || (!proxies && !proxyError)) {
     return (
       <Container className="py-5">
         <InlineLoading description="Loading lots" />
@@ -60,8 +66,15 @@ export function RollCall() {
   }
 
   const checked = meeting.checked ?? {}
-  const quorum = meeting.quorum ?? DEFAULT_QUORUM
-  const present = lots.filter((l) => checked[l.address])
+  const quorum = meeting.quorum ?? quorumFor(lots.length)
+  const electronicOn = !!settings?.electronicProxies
+  const proxyByLot: Record<string, Proxy> = Object.fromEntries(
+    (proxies ?? []).filter((p) => proxyCounts(p, meeting.calledToOrder?.at.toMillis(), electronicOn)).map((p) => [p.lot, p]),
+  )
+  // A lot is present in person, or by a proxy filed before call to order (bylaws 3.6: "in person or by proxy").
+  const present = lots.filter((l) => checked[l.address] || proxyByLot[l.address])
+  const byProxy = present.filter((l) => !checked[l.address]).length
+  const agenda = settings?.nextMeeting === iso ? settings.agenda ?? [] : []
   const short = quorum - present.length
   const met = short <= 0
   const verified = verifiedDate(lots)
@@ -97,17 +110,22 @@ export function RollCall() {
       </div>
       <Container className="py-5">
         <Stack gap="xl">
-          <MeetingControl meeting={meeting} present={present.length} quorum={quorum} met={met} />
-          <div className="max-w-56">
-            <NumberInput
-              label="Quorum needs"
-              unit="lots"
-              min={1}
-              max={lots.length}
-              value={quorum}
-              onValueChange={(v) => v && setQuorum(iso, v)}
-            />
-          </div>
+          <MeetingControl meeting={meeting} present={present.length} byProxy={byProxy} quorum={quorum} met={met} />
+          <Stack gap="sm">
+            <div className="max-w-56">
+              <NumberInput
+                label="Quorum needs"
+                unit="lots"
+                min={1}
+                max={lots.length}
+                value={quorum}
+                onValueChange={(v) => v && setQuorum(iso, v)}
+              />
+            </div>
+            <HelperText>
+              {`Bylaws: 51% of lots (${quorumFor(lots.length)} of ${lots.length}). At a meeting rescheduled for lack of quorum, 26% (${quorumFor(lots.length, true)} of ${lots.length}). Lots voting by proxy count as present.`}
+            </HelperText>
+          </Stack>
           <HelperText>
             {verified
               ? `Lot list verified against Dare County records on ${formatDay(verified)}.`
@@ -119,13 +137,17 @@ export function RollCall() {
               <ContainedListItem
                 key={lot.address}
                 icon={Home}
-                tone={checked[lot.address] ? "success" : "neutral"}
-                subtitle={[lot.owner, lot.house].filter(Boolean).join(" · ")}
+                tone={checked[lot.address] || proxyByLot[lot.address] ? "success" : "neutral"}
+                subtitle={[
+                  lot.owner,
+                  lot.house,
+                  proxyByLot[lot.address] && `${proxyByLot[lot.address].type === "directed" ? "Directed proxy" : "Proxy"} held by ${holderLabel(proxyByLot[lot.address])}`,
+                ].filter(Boolean).join(" · ")}
                 action={
                   <Toggle
                     hideLabel
                     label={`${lot.address} present`}
-                    stateText={phone ? undefined : { on: "Present", off: "Not present" }}
+                    stateText={phone ? undefined : { on: "Present", off: proxyByLot[lot.address] ? "By proxy" : "Not present" }}
                     checked={!!checked[lot.address]}
                     onCheckedChange={(v) => setPresent(iso, lot.address, v, inProgress)}
                   />
@@ -136,7 +158,7 @@ export function RollCall() {
             ))}
           </ContainedList>
 
-          <Motions meeting={meeting} present={present} />
+          <Motions meeting={meeting} present={present} proxyByLot={proxyByLot} agenda={agenda} />
           <Notes meeting={meeting} />
           {meeting.calledToOrder && <Minutes meeting={meeting} lots={lots} />}
 
@@ -173,16 +195,26 @@ export function RollCall() {
   )
 }
 
-function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
+function Motions({ meeting, present, proxyByLot, agenda }: { meeting: Meeting; present: Lot[]; proxyByLot: Record<string, Proxy>; agenda: AgendaItem[] }) {
   const phone = usePhone()
   const [text, setText] = useState("")
   const [removing, setRemoving] = useState<string | null>(null)
   const motions = motionsInOrder(meeting)
+  const notYetMoved = agenda.filter((a) => !meeting.motions?.[a.id])
 
   return (
     <Stack gap="md">
       <Heading level={2}>Motions and votes</Heading>
-      <Text tone="muted">Only lots marked present can vote. One vote per lot. Close the vote to record the result: it passes with more yes than no votes.</Text>
+      <Text tone="muted">Only lots present in person or by proxy can vote. One vote per lot. A directed proxy's vote is cast as the owner chose. Close the vote to record the result: it passes with more yes than no votes.</Text>
+      {notYetMoved.length > 0 && (
+        <ContainedList label="From the agenda" className="no-print">
+          {notYetMoved.map((a) => (
+            <ContainedListItem key={a.id} action={<Button size="sm" variant="secondary" onClick={() => addMotion(iso, a.text, a.id)}>Add motion</Button>}>
+              {a.text}
+            </ContainedListItem>
+          ))}
+        </ContainedList>
+      )}
       <form
         className="no-print flex flex-col gap-2 sm:flex-row sm:items-end"
         onSubmit={(e) => {
@@ -199,7 +231,10 @@ function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
 
       {motions.length === 0 && <Text tone="muted">No motions yet.</Text>}
       {motions.map(([id, m], i) => {
-        const votes = m.votes ?? {}
+        // A directed proxy's choice stands in for the lot's vote and can't be changed at the meeting.
+        const directed = (lot: string) => proxyByLot[lot]?.type === "directed" ? proxyByLot[lot].directions?.[id] : undefined
+        const votes: Record<string, Vote> = { ...(m.votes ?? {}) }
+        for (const l of present) { const d = directed(l.address); if (d) votes[l.address] = d }
         const count = (c: Vote) => present.filter((l) => votes[l.address] === c).length
         const closed = m.result
         // A closed vote shows the tally frozen at closing, not today's roll call.
@@ -246,7 +281,16 @@ function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
               {present.length === 0 && !closed && <Text tone="muted">Mark lots present to enable voting.</Text>}
               {present.map((lot) => (
                 <Inline key={lot.address} justify="between" wrap>
-                  <Text>{lot.address}</Text>
+                  <Stack gap="none">
+                    <Text>{lot.address}</Text>
+                    {proxyByLot[lot.address] && (
+                      <Text variant="footnote" tone="muted">
+                        {directed(lot.address)
+                          ? `Directed by proxy: ${directed(lot.address)![0].toUpperCase() + directed(lot.address)!.slice(1)}`
+                          : `Proxy held by ${holderLabel(proxyByLot[lot.address])}`}
+                      </Text>
+                    )}
+                  </Stack>
                   <Inline gap="sm" role="group" aria-label={`Vote for ${lot.address}`} className={phone ? "grid w-full grid-cols-3" : undefined}>
                     {(["yes", "no", "abstain"] as const).map((c) => (
                       <Button
@@ -254,7 +298,7 @@ function Motions({ meeting, present }: { meeting: Meeting; present: Lot[] }) {
                         size={phone ? "xl" : "sm"}
                         variant={votes[lot.address] === c ? "primary" : "secondary"}
                         aria-pressed={votes[lot.address] === c}
-                        disabled={!!closed}
+                        disabled={!!closed || !!directed(lot.address)}
                         onClick={() => castVote(iso, id, lot.address, c, votes[lot.address])}
                       >
                         {c[0].toUpperCase() + c.slice(1)}
@@ -336,12 +380,12 @@ function Notes({ meeting }: { meeting: Meeting }) {
 }
 
 /** The meeting's state and its one next step: call to order, adjourn, or reopen. */
-function MeetingControl({ meeting, present, quorum, met }: { meeting: Meeting; present: number; quorum: number; met: boolean }) {
+function MeetingControl({ meeting, present, byProxy, quorum, met }: { meeting: Meeting; present: number; byProxy: number; quorum: number; met: boolean }) {
   const [confirm, setConfirm] = useState<"no-quorum" | "adjourn" | null>(null)
   const { calledToOrder, adjourned } = meeting
 
   const call = async () => {
-    await callToOrder(iso, present, quorum)
+    await callToOrder(iso, present, quorum, byProxy)
     toast({ kind: "success", title: "Meeting called to order", action: { label: "Undo", onClick: () => undoCallToOrder(iso) } })
   }
 
@@ -397,7 +441,7 @@ function motionDetail(m: Motion) {
 function minuteEvents(meeting: Meeting, lots: Lot[]) {
   const c = meeting.calledToOrder!
   const events: (TimelineEvent & { ms: number; plain: string })[] = []
-  const opened = `${c.present} of ${lots.length} lots present. Quorum is ${c.quorum}: ${c.present >= c.quorum ? "met" : "not met"}.`
+  const opened = `${c.present} of ${lots.length} lots present${c.byProxy ? `, ${c.byProxy} by proxy` : ""}. Quorum is ${c.quorum}: ${c.present >= c.quorum ? "met" : "not met"}.`
   events.push({ id: "call", ms: ms(c.at), date: time(c.at), title: "Called to order", children: opened, plain: `Called to order. ${opened}` })
   for (const [id, a] of Object.entries(meeting.arrivals ?? {})) {
     const what = `${a.lot} ${a.present ? "arrived" : "left"}`

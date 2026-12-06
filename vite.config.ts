@@ -12,6 +12,10 @@ export default defineConfig({
       input: {
         index: path.resolve(__dirname, "index.html"),
         rollCall: path.resolve(__dirname, "roll-call.html"),
+        proxy: path.resolve(__dirname, "proxy.html"),
+        settings: path.resolve(__dirname, "settings.html"),
+        projects: path.resolve(__dirname, "projects.html"),
+        bid: path.resolve(__dirname, "bid.html"),
       },
     },
   },

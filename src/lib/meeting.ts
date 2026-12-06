@@ -19,7 +19,7 @@ export type Motion = {
   result?: MotionResult
 }
 /** Lots present and quorum at the moment the meeting was called to order. */
-export type CallToOrder = { at: Timestamp; present: number; quorum: number }
+export type CallToOrder = { at: Timestamp; present: number; quorum: number; byProxy?: number }
 /** Arrivals and departures between call to order and adjournment, for the minutes. */
 export type Arrival = { lot: string; present: boolean; at: Timestamp }
 export type Meeting = {
@@ -32,7 +32,11 @@ export type Meeting = {
   arrivals?: Record<string, Arrival>
 }
 
-export const DEFAULT_QUORUM = 9
+/**
+ * Bylaws 3.6: quorum is lots entitled to cast at least 51% of the total votes (one vote per lot, 3.1.1).
+ * If a meeting is adjourned for lack of quorum, the rescheduled meeting needs only 26%.
+ */
+export const quorumFor = (lots: number, rescheduled = false) => Math.ceil(lots * (rescheduled ? 0.26 : 0.51))
 
 /** Meeting date comes from the device clock; each calendar day is its own shared sheet. */
 export function today() {
@@ -90,8 +94,8 @@ export const setPresent = (iso: string, address: string, present: boolean, inPro
     },
     { merge: true },
   )
-export const callToOrder = (iso: string, present: number, quorum: number) =>
-  setDoc(ref(iso), { calledToOrder: { at: serverTimestamp(), present, quorum } }, { merge: true })
+export const callToOrder = (iso: string, present: number, quorum: number, byProxy = 0) =>
+  setDoc(ref(iso), { calledToOrder: { at: serverTimestamp(), present, quorum, byProxy } }, { merge: true })
 export const undoCallToOrder = (iso: string) => updateDoc(ref(iso), { calledToOrder: deleteField(), arrivals: deleteField() })
 export const adjourn = (iso: string) => setDoc(ref(iso), { adjourned: { at: serverTimestamp() } }, { merge: true })
 export const reopenMeeting = (iso: string) => updateDoc(ref(iso), { adjourned: deleteField() })
@@ -106,8 +110,9 @@ export const reopenVote = (iso: string, id: string) => updateDoc(ref(iso), { [`m
 export const setQuorum = (iso: string, quorum: number) => setDoc(ref(iso), { quorum }, { merge: true })
 export const clearPresent = (iso: string) => setDoc(ref(iso), { checked: {} }, { merge: true })
 export const saveNotes = (iso: string, notes: string) => setDoc(ref(iso), { notes }, { merge: true })
-export const addMotion = (iso: string, text: string) =>
-  setDoc(ref(iso), { motions: { ["m" + Date.now()]: { text, created: Date.now(), votes: {} } } }, { merge: true })
+/** `id` is the agenda item's id when the motion comes from the posted agenda, so directed proxies apply to it. */
+export const addMotion = (iso: string, text: string, id = "m" + Date.now()) =>
+  setDoc(ref(iso), { motions: { [id]: { text, created: Date.now(), votes: {} } } }, { merge: true })
 export const removeMotion = (iso: string, id: string) => updateDoc(ref(iso), { [`motions.${id}`]: deleteField() })
 /** Choosing the active choice again clears the vote. */
 export const castVote = (iso: string, id: string, address: string, choice: Vote, current?: Vote) =>

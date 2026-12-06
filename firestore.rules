@@ -20,6 +20,99 @@ service cloud.firestore {
     match /meetings/{date} {
       allow read, write: if true;
     }
+    // Board settings (next meeting, agenda, electronic proxies switch). Open like the rest during
+    // the bootstrap phase; lock to the board allowlist when sign-in for board members lands.
+    match /settings/{id} {
+      allow read, write: if true;
+    }
+    // Proxies. Anyone can read and revoke during the bootstrap phase (same posture as meetings).
+    // Filing: an electronic proxy must come from a logged-in owner with a verified email, who agreed
+    // to sign electronically; a paper proxy is recorded by the Secretary with the witness and date.
+    match /proxies/{id} {
+      function validNew(d) {
+        return d.keys().hasAll(['meeting', 'lot', 'ownerName', 'holder', 'type', 'method', 'signedAt'])
+          && d.signedAt == request.time
+          && !('confirmed' in d) && !('revoked' in d)
+          && d.type in ['general', 'directed']
+          && d.holder.kind in ['owner', 'secretary', 'agent']
+          && (
+            (d.method == 'paper' && d.witness is string && d.datedOn is string)
+            || (d.method == 'electronic' && d.consent == true
+                && request.auth != null && request.auth.token.email_verified == true
+                && d.signerUid == request.auth.uid)
+          );
+      }
+      allow read: if true;
+      allow create: if validNew(request.resource.data);
+      // Revoke or confirm: only that field is added, once. Refile: a revoked proxy is replaced.
+      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked'])
+                        && !('revoked' in resource.data))
+                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmed'])
+                        && resource.data.method == 'electronic' && !('confirmed' in resource.data))
+                    || ('revoked' in resource.data && validNew(request.resource.data));
+      allow delete: if false;
+    }
+    // Board check for sealed bids and projects. A board member is listed as boardMembers/{email}
+    // (document id = their email in lowercase), added by hand in the Firebase Console; the app can't
+    // write it. Each person can read only their own entry, so the app can tell them if they're board.
+    function verifiedEmail() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function isBoard() {
+      return verifiedEmail()
+        && exists(/databases/$(database)/documents/boardMembers/$(request.auth.token.email.lower()));
+    }
+    match /boardMembers/{email} {
+      allow get: if verifiedEmail() && request.auth.token.email.lower() == email;
+      allow list, write: if false;
+    }
+    // The public half of a project out for bids: scope, location, deadline. No budget, no owners.
+    match /bidRequests/{id} {
+      allow read: if true;
+      allow write: if isBoard();
+    }
+    // Projects hold budgets and sealed bids, so they're board-only until the members model lands
+    // (then owners get read access to projects/{id}, never to bids).
+    match /projects/{id} {
+      allow read, write: if isBoard();
+
+      // One bid per vendor per project: the bid's id is the vendor's login id. A vendor can read and
+      // change only their own bid, only while bidding is open and before the deadline (checked
+      // against the server clock). Board members read every bid; nobody else can.
+      match /bids/{uid} {
+        function biddingOpen() {
+          let r = get(/databases/$(database)/documents/bidRequests/$(id)).data;
+          return r.open == true && request.time < r.closesAt;
+        }
+        function str(d, k, min, max) {
+          return d[k] is string && d[k].size() >= min && d[k].size() <= max;
+        }
+        function validBid(d) {
+          return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
+                                   'price', 'timeline', 'quoteUrl', 'notes', 'submittedAt', 'updatedAt'])
+            && d.keys().hasAll(['company', 'contactName', 'email', 'price', 'timeline', 'insured', 'submittedAt'])
+            && str(d, 'company', 1, 120) && str(d, 'contactName', 1, 120) && str(d, 'timeline', 1, 200)
+            && d.email == request.auth.token.email
+            && (d.price is int || d.price is float) && d.price >= 0 && d.price < 100000000
+            && d.insured is bool
+            && (!('phone' in d) || str(d, 'phone', 0, 40))
+            && (!('license' in d) || str(d, 'license', 0, 200))
+            && (!('insurance' in d) || str(d, 'insurance', 0, 300))
+            && (!('notes' in d) || str(d, 'notes', 0, 2000))
+            && (!('quoteUrl' in d) || d.quoteUrl == '' || d.quoteUrl.matches('https://[^ ]{1,500}'));
+        }
+        allow read: if isBoard() || (request.auth != null && request.auth.uid == uid);
+        allow create: if verifiedEmail() && request.auth.uid == uid && biddingOpen()
+          && validBid(request.resource.data) && request.resource.data.submittedAt == request.time
+          && !('updatedAt' in request.resource.data);
+        allow update: if verifiedEmail() && request.auth.uid == uid && biddingOpen()
+          && validBid(request.resource.data)
+          && request.resource.data.submittedAt == resource.data.submittedAt
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
     match /{document=**} {
       allow read, write: if false;
     }
