@@ -11,13 +11,13 @@ import { InlineLoading } from "@/components/vita/loading"
 import { EmptyState } from "@/components/vita/empty-state"
 import { Separator } from "@/components/vita/separator"
 import { Link } from "@/components/vita/link"
-import { FileUploader, type UploadFile } from "@/components/vita/file-uploader"
 import { Receipt } from "@/components/vita/pictograms"
 import { EmailLogin } from "@/shared/EmailLogin"
 import { useUser, logOut } from "@/lib/auth"
-import { useBidRequest, useMyBid, submitBid, money, type BidFields, type BidRequest, type Bid, type QuoteFile } from "@/lib/projects"
+import { useBidRequest, useMyBid, submitBid, money, quoteFilesOf, type BidFields, type BidRequest, type Bid } from "@/lib/projects"
+import { QuoteFiles } from "@/shared/QuoteFiles"
 import type { User } from "firebase/auth"
-import { bridgeReady, uploadBidQuote, pdfProblem, MAX_PDF_MB, UPLOAD_ACCEPT, UPLOAD_KINDS, BridgeError } from "@/lib/bridge"
+import { bridgeReady, uploadBidQuote } from "@/lib/bridge"
 
 const projectId = new URLSearchParams(location.search).get("p")
 const when = (d: Date) => d.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
@@ -146,8 +146,9 @@ function YourBid({ user, request, open }: { user: User; request: BidRequest; ope
   )
 }
 
-const blank: BidFields = { company: "", contactName: "", phone: "", license: "", insured: false, insurance: "", price: 0, timeline: "", quoteUrl: "", quoteFile: null, notes: "" }
-const pick = (b: Bid | null): BidFields => (b ? { ...blank, ...Object.fromEntries(Object.keys(blank).map((k) => [k, b[k as keyof BidFields]])) } as BidFields : blank)
+const blank: BidFields = { company: "", contactName: "", phone: "", license: "", insured: false, insurance: "", price: 0, timeline: "", quoteUrl: "", quoteFile: null, quoteFiles: [], notes: "" }
+const pick = (b: Bid | null): BidFields =>
+  b ? ({ ...blank, ...Object.fromEntries(Object.keys(blank).map((k) => [k, b[k as keyof BidFields] ?? blank[k as keyof BidFields]])), quoteFile: null, quoteFiles: quoteFilesOf(b) } as BidFields) : blank
 
 function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
   const [f, setF] = useState<BidFields>(pick(bid))
@@ -159,7 +160,7 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
 
   const urlOk = !f.quoteUrl.trim() || /^https:\/\/\S{1,500}$/.test(f.quoteUrl.trim())
   // The written quote is the bid. Besides who it's from, the form asks only for the total, so the board can compare.
-  const hasQuote = !!f.quoteFile || !!f.quoteUrl.trim()
+  const hasQuote = f.quoteFiles.length > 0 || !!f.quoteUrl.trim()
   const ready = f.company.trim() && f.contactName.trim() && price != null && price >= 0 && hasQuote && urlOk && !uploading
 
   return (
@@ -179,14 +180,14 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
           <TextInput label="Phone" optional type="tel" autoComplete="tel" maxLength={40} value={f.phone} onChange={(e) => set("phone")(e.target.value)} />
           <NumberInput label="Total price" unit="USD" min={0} step={100} value={price} onValueChange={setPrice} helperText="The total from your quote, for the whole scope." />
         </div>
-        <Text tone="muted">Attach your written quote as a file or a link. The details go in the quote: what's included, timeline, license and insurance.</Text>
+        <Text tone="muted">Attach your written quote as files or a link. The details go in the quote: what's included, timeline, license and insurance.</Text>
         {bridgeReady && (
-          <QuotePdf
-            user={user}
-            company={f.company.trim()}
-            file={f.quoteFile}
-            onChange={(q) => set("quoteFile")(q)}
+          <QuoteFiles
+            files={f.quoteFiles}
+            onChange={set("quoteFiles")}
+            upload={(file) => uploadBidQuote(projectId!, f.company.trim(), file, user)}
             onBusy={setUploading}
+            description="Add one file or several, such as separate quotes for each part of the job. Only the HOA board can open them."
           />
         )}
         <TextInput
@@ -210,61 +211,5 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
         </div>
       </Stack>
     </form>
-  )
-}
-
-/**
- * The vendor's written quote as a file (PDF, Word, Excel or a photo). It uploads as soon as it's picked, straight to the HOA's Google Drive,
- * and is attached to the bid when the bid is sent. Picking another file replaces it.
- */
-function QuotePdf({ user, company, file, onChange, onBusy }: {
-  user: User
-  company: string
-  file: QuoteFile | null
-  onChange: (f: QuoteFile | null) => void
-  onBusy: (busy: boolean) => void
-}) {
-  const [pending, setPending] = useState<UploadFile | null>(null)
-  const shown: UploadFile[] = pending ? [pending] : file ? [{ id: file.id, name: file.name, status: "complete" }] : []
-
-  const add = (picked: File[]) => {
-    const pdf = picked[0]
-    if (!pdf) return
-    const problem = pdfProblem(pdf)
-    if (problem) return setPending({ id: "pending", name: pdf.name, status: "error", error: problem })
-    setPending({ id: "pending", name: pdf.name, status: "uploading" })
-    onBusy(true)
-    uploadBidQuote(projectId!, company, pdf, user)
-      .then(
-        (r) => {
-          setPending(null)
-          onChange(r)
-        },
-        (e) =>
-          setPending({
-            id: "pending",
-            name: pdf.name,
-            status: "error",
-            error: e instanceof BridgeError && e.code !== "failed" ? e.message : "The upload didn't finish. Check your connection and try again.",
-          }),
-      )
-      .finally(() => onBusy(false))
-  }
-
-  return (
-    <FileUploader
-      variant="button"
-      multiple={false}
-      label="Written quote"
-      description={`One ${UPLOAD_KINDS} file, up to ${MAX_PDF_MB} MB. Only the HOA board can open it.`}
-      accept={UPLOAD_ACCEPT}
-      maxSizeMb={MAX_PDF_MB}
-      files={shown}
-      onFilesAdded={add}
-      onRemove={() => {
-        if (pending) setPending(null)
-        else onChange(null)
-      }}
-    />
   )
 }

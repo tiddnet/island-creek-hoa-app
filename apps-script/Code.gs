@@ -360,8 +360,8 @@ function uploadToLibrary(req) {
 // ---------------------------------------------------------------- vendor quotes
 
 /**
- * A vendor's written quote for a project out for bids. Saved in Vendor quotes and proposals/<project title>, one file per
- * vendor (a new upload replaces their earlier one). Bidding must be open, by the bid page's own deadline.
+ * A vendor's written quote for a project out for bids. Saved in Vendor quotes and proposals/<project title>. One
+ * file per call, named after the vendor and the file; a bid can have several. Bidding must be open, by the bid page's own deadline.
  */
 function uploadBidQuote(req) {
   const user = signedIn(req.idToken)
@@ -377,15 +377,10 @@ function uploadBidQuote(req) {
   const title = page.title && page.title.stringValue ? page.title.stringValue : projectId
   const folder = projectFolder(projectId, title)
   const company = String(req.company || '').trim()
-  const blob = fileBlob(req.data, cleanName((company || user.email) + ' quote', 'Quote', req.name))
-
-  // Replace this vendor's earlier upload, found by the login id kept in the file's description.
+  // A bid can have several files (plaster and tile, say), so each is kept, named after the vendor and its own name.
+  const original = String(req.name || 'quote')
+  const blob = fileBlob(req.data, cleanName((company || user.email) + ' - ' + original, 'Quote', original))
   const mark = 'vendor:' + user.uid
-  const old = folder.getFiles()
-  while (old.hasNext()) {
-    const f = old.next()
-    if (f.getDescription() === mark) f.setTrashed(true)
-  }
   const file = folder.createFile(blob)
   file.setDescription(mark)
   return { id: file.getId(), name: file.getName() }

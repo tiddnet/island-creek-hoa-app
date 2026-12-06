@@ -17,16 +17,16 @@ import { InlineLoading } from "@/components/vita/loading"
 import { EmptyState } from "@/components/vita/empty-state"
 import { ConfirmModal, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction } from "@/components/vita/modal"
 import { NumberInput } from "@/components/vita/number-input"
-import { FileUploader, type UploadFile } from "@/components/vita/file-uploader"
 import { Add, Copy, Launch } from "@/components/vita/icons"
 import { Receipt } from "@/components/vita/pictograms"
 import {
-  useBidRequest, openBids, closeBids, updateBidRequest, closingTime, proposeAward, bidPageUrl, money, recordBid, updateVendorBid, deleteRecordedBid,
+  useBidRequest, openBids, closeBids, updateBidRequest, closingTime, proposeAward, bidPageUrl, money, quoteFilesOf, recordBid, updateVendorBid, deleteRecordedBid,
   type Project, type Bid, type BidRequest, type QuoteFile, type RecordedBidFields,
 } from "@/lib/projects"
 import { toIso, fromIso } from "@/lib/dates"
 import { auth } from "@/lib/auth"
-import { openLibraryFile, uploadToLibrary, pdfProblem, bridgeReady, MAX_PDF_MB, UPLOAD_ACCEPT, UPLOAD_KINDS, BridgeError } from "@/lib/bridge"
+import { openLibraryFile, uploadToLibrary, bridgeReady } from "@/lib/bridge"
+import { QuoteFiles } from "@/shared/QuoteFiles"
 
 const longDate = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
 
@@ -152,11 +152,11 @@ const columns = (awardedId?: string): DataTableColumn<Bid>[] => [
     key: "quote",
     header: "Quote",
     cell: (b) =>
-      b.quoteFile || b.quoteUrl ? (
-        <Inline gap="sm" wrap>
-          {b.quoteFile && <QuoteFileLink file={b.quoteFile} />}
-          {b.quoteUrl && <Link href={b.quoteUrl} target="_blank" rel="noopener noreferrer">{b.quoteFile ? "Open link" : "Open quote"}</Link>}
-        </Inline>
+      quoteFilesOf(b).length || b.quoteUrl ? (
+        <Stack gap="xs">
+          {quoteFilesOf(b).map((q) => <QuoteFileLink key={q.id} file={q} named={quoteFilesOf(b).length > 1} />)}
+          {b.quoteUrl && <Link href={b.quoteUrl} target="_blank" rel="noopener noreferrer">{quoteFilesOf(b).length ? "Open link" : "Open quote"}</Link>}
+        </Stack>
       ) : (
         "—"
       ),
@@ -249,7 +249,7 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={removing ? `Remove ${removing.company}'s bid?` : "Remove bid?"}
-        description="It leaves the comparison. A quote file stays in the Library."
+        description="It leaves the comparison. Its quote files stay in the Library."
         confirmLabel="Remove bid"
         danger
         onConfirm={() => removing && deleteRecordedBid(project.id, removing.id)}
@@ -260,33 +260,25 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
 
 const noBid: RecordedBidFields = {
   company: "", contactName: "", email: "", phone: "", license: "", insured: false, insurance: "", price: 0, timeline: "",
-  quoteUrl: "", quoteFile: null, notes: "", receivedOn: "",
+  quoteUrl: "", quoteFile: null, quoteFiles: [], notes: "", receivedOn: "",
 }
 
 /** A bid that came by email or on paper, entered by a board member so it sits in the comparison with the rest. */
 function RecordBid({ project, bid, open, onClose }: { project: Project; bid: Bid | null; open: boolean; onClose: () => void }) {
-  const [f, setF] = useState<RecordedBidFields>(() => (bid ? { ...noBid, ...Object.fromEntries(Object.keys(noBid).map((k) => [k, bid[k as keyof Bid] ?? noBid[k as keyof RecordedBidFields]])) } as RecordedBidFields : noBid))
+  const [f, setF] = useState<RecordedBidFields>(() =>
+    bid
+      ? ({ ...noBid, ...Object.fromEntries(Object.keys(noBid).map((k) => [k, bid[k as keyof Bid] ?? noBid[k as keyof RecordedBidFields]])), quoteFile: null, quoteFiles: quoteFilesOf(bid) } as RecordedBidFields)
+      : noBid,
+  )
   const [price, setPrice] = useState<number | null>(bid ? bid.price : null)
   const [received, setReceived] = useState<Date | undefined>(bid?.receivedOn ? fromIso(bid.receivedOn) : undefined)
-  const [upload, setUpload] = useState<UploadFile | null>(null)
+  const [uploading, setUploading] = useState(false)
   const set = <K extends keyof RecordedBidFields>(k: K) => (v: RecordedBidFields[K]) => setF((x) => ({ ...x, [k]: v }))
   const user = auth.currentUser
   const today = new Date()
 
   const urlOk = !f.quoteUrl.trim() || /^https:\/\/\S{1,500}$/.test(f.quoteUrl.trim())
-  const ready = !!user && f.company.trim() && f.contactName.trim() && price != null && price >= 0 && urlOk && upload?.status !== "uploading"
-
-  const addPdf = (picked: File[]) => {
-    const pdf = picked[0]
-    if (!pdf || !user) return
-    const problem = pdfProblem(pdf)
-    if (problem) return setUpload({ id: "pdf", name: pdf.name, status: "error", error: problem })
-    setUpload({ id: "pdf", name: pdf.name, status: "uploading" })
-    uploadToLibrary("quotes", pdf, user).then(
-      (r) => { setUpload(null); set("quoteFile")(r) },
-      (e) => setUpload({ id: "pdf", name: pdf.name, status: "error", error: e instanceof BridgeError && e.code !== "failed" ? e.message : "The upload didn't finish. Check your connection and try again." }),
-    )
-  }
+  const ready = !!user && f.company.trim() && f.contactName.trim() && price != null && price >= 0 && urlOk && !uploading
 
   // A vendor's own bid (sent from the bid page) keeps their email and the day they sent it.
   const vendorsOwn = !!bid && !bid.enteredBy
@@ -322,25 +314,14 @@ function RecordBid({ project, bid, open, onClose }: { project: Project; bid: Bid
               <NumberInput label="Total price" unit="USD" min={0} step={100} value={price} onValueChange={setPrice} helperText="The total from the quote." />
               {!vendorsOwn && <DatePicker label="Received" optional value={received} onValueChange={setReceived} maxDate={today} />}
             </div>
-            {bridgeReady && (
-              f.quoteFile ? (
-                <Inline gap="sm" wrap>
-                  <Text>Written quote: {f.quoteFile.name}</Text>
-                  <Button size="sm" variant="ghost" onClick={() => set("quoteFile")(null)}>Replace</Button>
-                </Inline>
-              ) : (
-                <FileUploader
-                  variant="button"
-                  multiple={false}
-                  label="Written quote"
-                  description={`${UPLOAD_KINDS}, up to ${MAX_PDF_MB} MB. Saved in Library, Vendor quotes.`}
-                  accept={UPLOAD_ACCEPT}
-                  maxSizeMb={MAX_PDF_MB}
-                  files={upload ? [upload] : []}
-                  onFilesAdded={addPdf}
-                  onRemove={() => setUpload(null)}
-                />
-              )
+            {bridgeReady && user && (
+              <QuoteFiles
+                files={f.quoteFiles}
+                onChange={set("quoteFiles")}
+                upload={(file) => uploadToLibrary("quotes", file, user)}
+                onBusy={setUploading}
+                description="Add each file the vendor sent, such as separate plaster and tile quotes. Saved in Library, Vendor quotes."
+              />
             )}
             <TextInput
               label={bridgeReady ? "Or a link to the written quote" : "Link to the written quote"}
@@ -390,7 +371,7 @@ function ProposeAward({ project, bid, onClose }: { project: Project; bid: Bid | 
 }
 
 /** A quote file kept in the HOA's Google Drive. It opens through the bridge, which checks the board login. */
-function QuoteFileLink({ file }: { file: QuoteFile }) {
+function QuoteFileLink({ file, named }: { file: QuoteFile; named?: boolean }) {
   const [state, setState] = useState<"idle" | "opening" | "failed">("idle")
   const user = auth.currentUser
   if (!user) return null
@@ -404,7 +385,7 @@ function QuoteFileLink({ file }: { file: QuoteFile }) {
           openLibraryFile(file.id, user).then(() => setState("idle"), () => setState("failed"))
         }}
       >
-        {/\.pdf$/i.test(file.name) ? "Open PDF" : /\.(jpe?g|png)$/i.test(file.name) ? "Open photo" : "Download quote"}
+        {named ? file.name : /\.pdf$/i.test(file.name) ? "Open PDF" : /\.(jpe?g|png)$/i.test(file.name) ? "Open photo" : "Download quote"}
       </Link>
       {state === "opening" && <InlineLoading description="Opening" />}
       {state === "failed" && <InlineLoading status="error" description="Couldn't open" />}
