@@ -73,7 +73,9 @@ export function RollCall() {
   }
 
   const checked = meeting.checked ?? {}
-  const quorum = meeting.quorum ?? quorumFor(lots.length)
+  // Bylaws 3.6: a meeting reconvened after one adjourned for lack of quorum needs 26%, set on Board settings.
+  const reconvened = settings?.nextMeeting === iso && settings?.meetingKind === "reconvened"
+  const quorum = meeting.quorum ?? quorumFor(lots.length, reconvened)
   const electronicOn = !!settings?.electronicProxies
   const proxyByLot: Record<string, Proxy> = Object.fromEntries(
     (proxies ?? []).filter((p) => proxyCounts(p, meeting.calledToOrder?.at.toMillis(), electronicOn)).map((p) => [p.lot, p]),

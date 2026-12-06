@@ -107,7 +107,7 @@ export async function openLibraryFile(fileId: string, user: User) {
 }
 
 /** What the bridge puts on the HOA calendar for the next owners' meeting. */
-export type MeetingForCalendar = { date: string; time: string; place: string; agenda: string[]; siteUrl: string }
+export type MeetingForCalendar = { date: string; time: string; place: string; agenda: string[]; siteUrl: string; kind: string }
 
 /**
  * Board only: puts the next owners' meeting on the HOA Google Calendar with its notice deadlines,
