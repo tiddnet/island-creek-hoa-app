@@ -5,7 +5,7 @@
 //     "node rules.test.mjs <repo>/firestore.rules"
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing"
 import { readFileSync } from "node:fs"
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, collection, getDocs, collectionGroup, Timestamp } from "firebase/firestore"
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, collection, getDocs, collectionGroup, Timestamp, writeBatch, query, orderBy } from "firebase/firestore"
 
 const env = await initializeTestEnvironment({
   projectId: "demo-icrules",
@@ -176,6 +176,71 @@ await t("bob removes todd", assertSucceeds(deleteDoc(doc(bob, "boardMembers", "t
 await t("removed board member can't read roster", assertFails(getDocs(collection(todd, "roster"))))
 await t("todd no longer changes settings", assertFails(setDoc(doc(todd, "settings", "board"), { electronicProxies: false }, { merge: true })))
 await t("bob can't remove himself (last one)", assertFails(deleteDoc(doc(bob, "boardMembers", "bob@example.com"))))
+
+// Pool and marina code: maintenance and rental companies (bob is the board from here on)
+const mx = env.authenticatedContext("mx", tok("Mx@example.com")).firestore()
+const rc = env.authenticatedContext("rc", tok("rentals@example.com")).firestore()
+const olive = env.authenticatedContext("olive", tok("olive@example.com")).firestore()
+await env.withSecurityRulesDisabled(async (c) => {
+  await setDoc(doc(c.firestore(), "members", "olive"), { email: "olive@example.com", name: "Olive", status: "approved", lots: [LOT] })
+})
+// A code change: the code and its log entry in one batch, the way the app writes them.
+const change = (db, by, day, code, action = "added", extra = {}) => {
+  const b = writeBatch(db)
+  const log = doc(collection(db, "codeLog"))
+  b.set(log, { action, startsOn: day, code, by, at: serverTimestamp() })
+  b.set(doc(db, "poolCodes", day), { code, note: "", removed: action === "removed", updatedBy: by, updatedAt: serverTimestamp(), logId: log.id, ...extra })
+  return b.commit()
+}
+const markSet = (db, by, day) => {
+  const b = writeBatch(db)
+  const log = doc(collection(db, "codeLog"))
+  b.set(log, { action: "set", startsOn: day, code: "4821", by, at: serverTimestamp() })
+  b.update(doc(db, "poolCodes", day), { setBy: by, setAt: serverTimestamp(), logId: log.id, updatedBy: by, updatedAt: serverTimestamp() })
+  return b.commit()
+}
+await t("before being added, maintenance can't change the code", assertFails(change(mx, "Mx@example.com", "2027-05-01", "1111")))
+await t("non-board can't add maintenance", assertFails(setDoc(doc(ann, "maintenance", "mx@example.com"), { name: "Mx", addedBy: "ann@example.com", addedAt: serverTimestamp() })))
+await t("board adds maintenance", assertSucceeds(setDoc(doc(bob, "maintenance", "mx@example.com"), { name: "Mx", addedBy: "bob@example.com", addedAt: serverTimestamp() })))
+await t("board adds a rental company", assertSucceeds(setDoc(doc(bob, "pmcs", "rentals@example.com"), { name: "Rentals Co", addedBy: "bob@example.com", addedAt: serverTimestamp() })))
+await t("maintenance can't add a rental company", assertFails(setDoc(doc(mx, "pmcs", "x@example.com"), { name: "X", addedBy: "Mx@example.com", addedAt: serverTimestamp() })))
+await t("rental company reads own entry", assertSucceeds(getDoc(doc(rc, "pmcs", "rentals@example.com"))))
+await t("board adds a code", assertSucceeds(change(bob, "bob@example.com", "2026-10-01", "4821")))
+await t("maintenance adds a code", assertSucceeds(change(mx, "Mx@example.com", "2027-05-01", "1111")))
+await t("maintenance changes a code", assertSucceeds(change(mx, "Mx@example.com", "2027-05-01", "2222", "changed")))
+await t("maintenance marks it set at the gates", assertSucceeds(markSet(mx, "Mx@example.com", "2026-10-01")))
+await t("maintenance changes it today, already set at the gates", assertSucceeds(change(mx, "Mx@example.com", "2026-12-06", "5555", "added", { setBy: "Mx@example.com", setAt: serverTimestamp() })))
+await t("can't backdate set at the gates", assertFails(updateDoc(doc(mx, "poolCodes", "2026-10-01"), { setAt: Timestamp.fromMillis(0) })))
+await t("a change without a log entry is refused", assertFails(setDoc(doc(mx, "poolCodes", "2027-06-01"), { code: "3333", updatedBy: "Mx@example.com", updatedAt: serverTimestamp(), logId: "nope" })))
+await t("a log entry for another code doesn't count", assertFails((() => {
+  const b = writeBatch(mx)
+  const log = doc(collection(mx, "codeLog"))
+  b.set(log, { action: "added", startsOn: "2027-06-01", code: "0000", by: "Mx@example.com", at: serverTimestamp() })
+  b.set(doc(mx, "poolCodes", "2027-06-01"), { code: "3333", updatedBy: "Mx@example.com", updatedAt: serverTimestamp(), logId: log.id })
+  return b.commit()
+})()))
+await t("can't sign a change as someone else", assertFails(change(mx, "bob@example.com", "2027-06-01", "3333")))
+await t("maintenance removes a code (kept, marked removed)", assertSucceeds(change(mx, "Mx@example.com", "2027-05-01", "2222", "removed")))
+await t("nobody deletes a code", assertFails(deleteDoc(doc(bob, "poolCodes", "2027-05-01"))))
+await t("maintenance reads the log", assertSucceeds(getDocs(query(collection(mx, "codeLog"), orderBy("at", "desc")))))
+let firstLog = "x"
+await env.withSecurityRulesDisabled(async (c) => { firstLog = (await getDocs(collection(c.firestore(), "codeLog"))).docs[0].id })
+await t("nobody edits the log", assertFails(updateDoc(doc(bob, "codeLog", firstLog), { code: "9999" })))
+await t("nobody deletes from the log", assertFails(deleteDoc(doc(bob, "codeLog", firstLog))))
+await t("rental company reads the codes", assertSucceeds(getDocs(collection(rc, "poolCodes"))))
+await t("rental company can't change a code", assertFails(change(rc, "rentals@example.com", "2027-07-01", "4444")))
+await t("rental company can't read the log", assertFails(getDocs(collection(rc, "codeLog"))))
+await t("rental company can't read the roster", assertFails(getDocs(collection(rc, "roster"))))
+await t("rental company can't read meetings", assertFails(getDoc(doc(rc, "meetings", "2027-01-10"))))
+await t("maintenance can't read the roster", assertFails(getDocs(collection(mx, "roster"))))
+await t("maintenance can't read projects", assertFails(getDoc(doc(mx, "projects", "p1"))))
+await t("owner reads the codes", assertSucceeds(getDocs(collection(olive, "poolCodes"))))
+await t("owner can't change a code", assertFails(change(olive, "olive@example.com", "2027-07-01", "4444")))
+await t("owner can't read the log", assertFails(getDocs(collection(olive, "codeLog"))))
+await t("vendor can't read the codes", assertFails(getDocs(collection(ven, "poolCodes"))))
+await t("anon can't read the codes", assertFails(getDocs(collection(anon, "poolCodes"))))
+await t("board removes the rental company", assertSucceeds(deleteDoc(doc(bob, "pmcs", "rentals@example.com"))))
+await t("removed rental company can't read the codes", assertFails(getDocs(collection(rc, "poolCodes"))))
 
 console.log(`\n${n - failed}/${n} passed`)
 await env.cleanup()

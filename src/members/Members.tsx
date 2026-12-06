@@ -15,7 +15,7 @@ import { InlineNotification, toast } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction, ConfirmModal } from "@/components/vita/modal"
 import { usePhone } from "@/components/vita/hooks/use-media"
-import { User as UserIcon, UserAdmin, UserFollow, Enterprise, Home } from "@/components/vita/icons"
+import { User as UserIcon, UserAdmin, UserFollow, Enterprise, Home, Tools, Building } from "@/components/vita/icons"
 import { Group, Handshake, Collaboration } from "@/components/vita/pictograms"
 import { SiteNav } from "@/shared/SiteNav"
 import { BoardGate } from "@/shared/BoardGate"
@@ -24,7 +24,8 @@ import { useRoster, type Lot } from "@/lib/meeting"
 import { useProjects, emailKey } from "@/lib/projects"
 import {
   useMembers, useBoardMembers, useManagers, useVisits, useStanding, useVendors, linkLots, decline, blockVendor, unblock, addBoardMember, removeBoardMember,
-  addManager, removeManager, setPastDue, type Member, type Vendor, type BoardMember,
+  addManager, removeManager, useMaintenance, addMaintenance, removeMaintenance, useRentalCompanies, addRentalCompany, removeRentalCompany, setPastDue,
+  type Member, type Vendor, type BoardMember,
 } from "@/lib/members"
 
 const day = (m: { toDate(): Date } | undefined) => m?.toDate().toLocaleDateString("en-US", { month: "short", day: "numeric" })
@@ -343,10 +344,12 @@ function Vendors({ user, members }: { user: User; members: Member[] }) {
   )
 }
 
-/** Who runs the HOA: board members, and the property manager. */
+/** Who runs the HOA: board members and the property manager. Also maintenance and rental companies, who see only the pool code. */
 function Board({ user }: { user: User }) {
   const { board, error } = useBoardMembers()
   const { managers, error: managerError } = useManagers()
+  const { maintenance, error: maintenanceError } = useMaintenance()
+  const { rentalCompanies, error: rentalError } = useRentalCompanies()
   return (
     <Stack gap="xl">
       <People
@@ -384,6 +387,44 @@ function Board({ user }: { user: User }) {
         remove={removeManager}
         emptyTitle="No property manager"
         emptyDescription="Add your property manager's email so they can help with projects, bids and assessments."
+      />
+      <People
+        user={user}
+        people={maintenance}
+        error={!!maintenanceError}
+        icon={Tools}
+        label="Maintenance"
+        addTitle="Add maintenance"
+        addLabel="Add maintenance"
+        added={(who) => `${who} added to maintenance`}
+        already={(who) => `${who} is already in maintenance.`}
+        helper="They log in with this email and see only the pool and marina code. They change it, mark when it's set at the gates, and see the change log."
+        removeTitle="Remove from maintenance?"
+        removeDescription={(who) => `${who} can't see or change the pool and marina code anymore.`}
+        removeLabel="Remove from maintenance"
+        add={addMaintenance}
+        remove={removeMaintenance}
+        emptyTitle="No maintenance yet"
+        emptyDescription="Add the people who change the pool and marina code, so each change is logged."
+      />
+      <People
+        user={user}
+        people={rentalCompanies}
+        error={!!rentalError}
+        icon={Building}
+        label="Rental companies"
+        addTitle="Add a rental company"
+        addLabel="Add rental company"
+        added={(who) => `${who} added as a rental company`}
+        already={(who) => `${who} is already a rental company.`}
+        helper="For the property management companies (PMCs) that rent out owners' houses. They log in with this email and see only the pool and marina code: the code now and the ones coming up. Use the company name as the name."
+        removeTitle="Remove rental company?"
+        removeDescription={(who) => `${who} can't see the pool and marina code anymore.`}
+        removeLabel="Remove rental company"
+        add={addRentalCompany}
+        remove={removeRentalCompany}
+        emptyTitle="No rental companies yet"
+        emptyDescription="Add each rental company's email so their guests get the right code."
       />
     </Stack>
   )

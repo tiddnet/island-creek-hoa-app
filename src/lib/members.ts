@@ -15,6 +15,7 @@ import { emailKey } from "@/lib/projects"
  *   the Secretary as it's signed.
  * - boardMembers/{email}: the board. The first one is added in the Firebase Console.
  * - managers/{email}: the property manager, added by the board.
+ * - maintenance/{email}, pmcs/{email}: maintenance and rental companies, who see only the pool and marina code.
  * - lotStanding/{address}: assessments more than 30 days past due, so the lot can't vote (bylaws 3.1.6).
  *
  * One vote per lot (bylaws 3.1.1): several logins can be linked to one lot (co-owners), but the lot
@@ -96,7 +97,7 @@ export const blockVendor = (by: User, v: Vendor, existing: Member | undefined) =
 /** Unblocking a vendor removes the record the block made; a member who asked for access goes back to pending review. */
 export const unblock = (m: Member) => (m.kind === "vendor" ? deleteDoc(doc(db, "members", m.id)) : updateDoc(doc(db, "members", m.id), { status: "declined" }))
 
-const usePeople = (list: "boardMembers" | "managers") =>
+const usePeople = (list: "boardMembers" | "managers" | "maintenance" | "pmcs") =>
   useLive<BoardMember[]>(
     (set, fail) => onSnapshot(collection(db, list), (s) => set(s.docs.map((d) => ({ ...(d.data({ serverTimestamps: "estimate" }) as Omit<BoardMember, "email">), email: d.id })).sort((a, b) => a.email.localeCompare(b.email))), fail),
     [list],
@@ -124,6 +125,24 @@ export function useManagers() {
 export const addManager = (by: User, email: string, name: string) =>
   setDoc(doc(db, "managers", emailKey(email)), { name, addedBy: by.email, addedAt: serverTimestamp() })
 export const removeManager = (email: string) => deleteDoc(doc(db, "managers", email))
+
+/** maintenance/{email}: can log in, change the pool and marina code and record when it's set at the gates. */
+export function useMaintenance() {
+  const { value, error } = usePeople("maintenance")
+  return { maintenance: value, error }
+}
+export const addMaintenance = (by: User, email: string, name: string) =>
+  setDoc(doc(db, "maintenance", emailKey(email)), { name, addedBy: by.email, addedAt: serverTimestamp() })
+export const removeMaintenance = (email: string) => deleteDoc(doc(db, "maintenance", email))
+
+/** pmcs/{email}: a rental company (manages short-term rentals of owners' houses). Sees the current and upcoming codes only. */
+export function useRentalCompanies() {
+  const { value, error } = usePeople("pmcs")
+  return { rentalCompanies: value, error }
+}
+export const addRentalCompany = (by: User, email: string, name: string) =>
+  setDoc(doc(db, "pmcs", emailKey(email)), { name, addedBy: by.email, addedAt: serverTimestamp() })
+export const removeRentalCompany = (email: string) => deleteDoc(doc(db, "pmcs", email))
 
 /** Board: every lot's standing. Owners can read only their own lots'. */
 export function useStanding(enabled: boolean) {

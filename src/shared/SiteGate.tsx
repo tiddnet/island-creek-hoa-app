@@ -8,11 +8,11 @@ import { Link } from "@/components/vita/link"
 import { EmptyState } from "@/components/vita/empty-state"
 import { InlineNotification } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
-import { Lock_01 } from "@/components/vita/pictograms"
+import { Lock_01, Unlock_01 } from "@/components/vita/pictograms"
 import { EmailLogin } from "@/shared/EmailLogin"
 import { AskToLink } from "@/shared/AskToLink"
 import { useUser, logOut } from "@/lib/auth"
-import { useIsBoard, useIsManager } from "@/lib/projects"
+import { useIsBoard, useIsManager, useIsMaintenance, useIsRentalCompany } from "@/lib/projects"
 import { useMyMember, stampVisit } from "@/lib/members"
 
 const base = import.meta.env.BASE_URL
@@ -21,8 +21,9 @@ const base = import.meta.env.BASE_URL
  * Who is looking at a member page. Only set inside SiteGate, once they're let in. `staff` is a board member or the
  * property manager: projects, bids, lot standing and the board's library folders. `board` alone: settings, proxies,
  * board membership, owner approvals, awards. `owner`: an owner the board approved, who can vote and file proxies.
+ * `maintenance` and `rentalCompany` aren't members: they're let in only on the pool code page (SiteGate `codes`).
  */
-export type Access = { user: User; board: boolean; manager: boolean; staff: boolean; owner: boolean }
+export type Access = { user: User; board: boolean; manager: boolean; staff: boolean; owner: boolean; maintenance: boolean; rentalCompany: boolean }
 const AccessContext = createContext<Access | null>(null)
 export const useAccess = () => useContext(AccessContext)
 
@@ -31,15 +32,18 @@ export const useAccess = () => useContext(AccessContext)
  * confirmed on the Members page. This shows the login, or the ask to be confirmed, until then.
  * firestore.rules (isMember) and the bridge enforce the same thing; this only explains it.
  */
-export function SiteGate({ children }: { children: React.ReactNode }) {
+export function SiteGate({ codes = false, children }: { codes?: boolean; children: React.ReactNode }) {
   const user = useUser()
   const board = useIsBoard(user)
   const manager = useIsManager(user)
+  const maintenance = useIsMaintenance(user)
+  const rentalCompany = useIsRentalCompany(user)
   const { member, error } = useMyMember(user)
   // For the board's "Last seen" on the Members page.
   useEffect(() => { if (user) stampVisit(user) }, [user])
 
-  if (user === undefined || (user && (board === undefined || manager === undefined || (!board && !manager && member === undefined && !error)))) {
+  const checking = board === undefined || manager === undefined || maintenance === undefined || rentalCompany === undefined
+  if (user === undefined || (user && (checking || (!board && !manager && member === undefined && !error)))) {
     return <Outside><InlineLoading description="Checking login" /></Outside>
   }
   if (!user) {
@@ -57,8 +61,25 @@ export function SiteGate({ children }: { children: React.ReactNode }) {
       </Outside>
     )
   }
-  if (board || manager || member?.status === "approved") {
-    return <AccessContext.Provider value={{ user, board: !!board, manager: !!manager, staff: !!(board || manager), owner: member?.status === "approved" }}>{children}</AccessContext.Provider>
+  const access: Access = {
+    user, board: !!board, manager: !!manager, staff: !!(board || manager), owner: member?.status === "approved",
+    maintenance: !!maintenance, rentalCompany: !!rentalCompany,
+  }
+  if (board || manager || member?.status === "approved" || (codes && (maintenance || rentalCompany))) {
+    return <AccessContext.Provider value={access}>{children}</AccessContext.Provider>
+  }
+  // Maintenance and rental companies have one page. Anywhere else, point them to it.
+  if (maintenance || rentalCompany) {
+    return (
+      <Outside>
+        <EmptyState
+          pictogram={Unlock_01}
+          title="Your login opens the pool and marina code"
+          description={`${user.email} is set up for the pool and marina code only. The rest of the site is for owners and the board.`}
+          action={<Button asChild><Link href={`${base}codes.html`}>Open pool and marina code</Link></Button>}
+        />
+      </Outside>
+    )
   }
 
   const loggedInAs = (

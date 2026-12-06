@@ -22,6 +22,7 @@ index.html          Public home page, the only page without login (mounts src/la
 directory.html      Directory page entry (mounts src/directory).
 roll-call.html      Roll-call page entry (mounts src/roll-call).
 projects.html       Projects page entry (board only; mounts src/projects).
+codes.html          Pool and marina code (members, maintenance, rental companies; mounts src/codes).
 bid.html            Vendor bid page, opened from a link; vendors log in by email (mounts src/bid).
 src/directory/      Read-only owner/house directory.
 src/projects/       Projects: list, details, history, bid comparison, award, linked motions.
@@ -87,6 +88,14 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
 - **`lotStanding/{address}`** — `pastDue: true` when a lot's assessments are more than
   30 days late (bylaws 3.1.6): no proxy for that lot, and a board member's roll call
   won't take its vote. Readable only by the board and that lot's linked owners.
+- **`maintenance/{email}`, `pmcs/{email}`** — maintenance and rental companies (PMCs),
+  added by the board on Members -> Board. They log in but see only `codes.html`.
+- **`poolCodes/{YYYY-MM-DD}`** — the pool and marina code from that day until the next
+  one. Members and rental companies read it; the board, property manager and maintenance
+  change it. Never deleted (`removed: true`). The codes are never in this repository.
+- **`codeLog/{id}`** — every code change and every "set at the gates", written in the
+  same batch as the change (the rules check it). Can't be edited or deleted. Read by the
+  board, property manager and maintenance.
 
 Bid quotes are links (Google Drive, Dropbox, the vendor's site), not uploads:
 file uploads need Cloud Storage, which needs the paid Blaze plan.
