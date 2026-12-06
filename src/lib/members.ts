@@ -166,3 +166,30 @@ export function useVendors(titles: Record<string, string>) {
   )
   return { vendors: value?.map((v) => ({ ...v, projects: v.projects.map((p) => titles[p] ?? p) })), error }
 }
+
+/**
+ * Last seen: stamps visits/{email} when someone opens a member page, at most once per browser session so it stays
+ * well inside the free tier. Best effort: a failure here never gets in the way.
+ */
+export function stampVisit(user: User) {
+  const key = `visit:${user.uid}`
+  if (!user.email || sessionStorage.getItem(key)) return
+  sessionStorage.setItem(key, "1")
+  setDoc(doc(db, "visits", emailKey(user.email)), { lastSeen: serverTimestamp() }).catch(() => sessionStorage.removeItem(key))
+}
+
+export type Visit = { email: string; lastSeen?: Timestamp }
+
+/** Board only: everyone's last visit, most recent first. */
+export function useVisits() {
+  const { value, error } = useLive<Visit[]>(
+    (set, fail) =>
+      onSnapshot(
+        collection(db, "visits"),
+        (s) => set(s.docs.map((d) => ({ email: d.id, lastSeen: d.get("lastSeen", { serverTimestamps: "estimate" }) as Timestamp | undefined })).sort((a, b) => (b.lastSeen?.toMillis() ?? 0) - (a.lastSeen?.toMillis() ?? 0))),
+        fail,
+      ),
+    [],
+  )
+  return { visits: value, error }
+}
