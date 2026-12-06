@@ -57,8 +57,11 @@ export type BidFields = {
   price: number
   timeline: string
   quoteUrl: string
+  /** A PDF the vendor uploaded, kept in the HOA's Google Drive (see src/lib/bridge.ts). */
+  quoteFile: QuoteFile | null
   notes: string
 }
+export type QuoteFile = { id: string; name: string }
 export type Bid = BidFields & { id: string; email: string; submittedAt?: Timestamp; updatedAt?: Timestamp }
 
 const projectRef = (id: string) => doc(db, "projects", id)

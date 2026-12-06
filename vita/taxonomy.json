@@ -83,6 +83,18 @@
       "plural": "updates",
       "definition": "A dated note in a project's history.",
       "icon": "Chat"
+    },
+    "library": {
+      "singular": "library",
+      "plural": "library",
+      "definition": "The HOA's files (bylaws and rules, minutes, project files), kept in the HOA Google account's Drive.",
+      "icon": "Folder"
+    },
+    "quote": {
+      "singular": "written quote",
+      "plural": "written quotes",
+      "definition": "A vendor's quote as a PDF or a link, attached to their bid. Only board members can open it.",
+      "icon": "DocumentPdf"
     }
   },
   "actions": {
