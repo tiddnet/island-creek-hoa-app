@@ -2,19 +2,17 @@ rules_version = '2';
 
 // Paste this into Firebase Console -> Firestore Database -> Rules -> Publish.
 //
-// Board settings, proxy confirmation and paper proxies, projects, bids, members and lot standing
-// are locked to board members (boardMembers/{email}). Still open to anyone with the site URL:
-// `roster` (the seed script writes it without logging in) and `meetings` (the roll call runs on
-// shared devices at the meeting without a login). Locking those needs a board login on every
-// roll-call device and an authenticated seed script.
+// Everything is behind login. The site (GitHub Pages) is static, so its pages and code are public; these
+// rules are what keeps the data private:
+//   - The directory, roll call, meetings, proxies and board settings are for members: board members
+//     (boardMembers/{email}) and owners the board has approved on the Members page (members/{uid}).
+//   - Projects, bids, members and lot standing are for board members.
+//   - A bid page (bidRequests) is for anyone logged in with a verified email, so a vendor the board sends
+//     the link to can read the scope and send a bid without being a member.
+// Nothing is readable without logging in. The roster is written only by scripts/seed_roster.py, which
+// authenticates as a project owner (Google credentials skip these rules); no browser can write it.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /roster/{lot} {
-      allow read, write: if true;
-    }
-    match /meetings/{date} {
-      allow read, write: if true;
-    }
     // Who's who. A board member is listed as boardMembers/{email} (document id = their email in
     // lowercase). The first one is added by hand in the Firebase Console; after that, board members add
     // and remove each other on the Members page. A board member can't remove themselves, so the board
@@ -41,8 +39,24 @@ service cloud.firestore {
       return !exists(/databases/$(database)/documents/lotStanding/$(lot))
         || get(/databases/$(database)/documents/lotStanding/$(lot)).data.get('pastDue', false) != true;
     }
+    // A member: a board member, or an owner the board approved on the Members page.
+    function isMember() {
+      return isBoard() || (verifiedEmail() && exists(memberPath())
+        && get(memberPath()).data.get('status', '') == 'approved');
+    }
     function str(d, k, min, max) {
       return d[k] is string && d[k].size() >= min && d[k].size() <= max;
+    }
+
+    // The lots and owners (from Dare County records). Members read it; only the seed script writes it.
+    match /roster/{lot} {
+      allow read: if isMember();
+      allow write: if false;
+    }
+    // The roll call: attendance, motions, votes and notes. Any member at the meeting can record on it
+    // from a logged-in device.
+    match /meetings/{date} {
+      allow read, write: if isMember();
     }
 
     match /boardMembers/{email} {
@@ -106,13 +120,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Board settings (next meeting, agenda, electronic proxies switch). Everyone reads them (owners
+    // Board settings (next meeting, agenda, electronic proxies switch). Members read them (owners
     // need the meeting date and agenda to file a proxy); only the board changes them.
     match /settings/{id} {
-      allow read: if true;
+      allow read: if isMember();
       allow write: if isBoard();
     }
-    // Proxies. Anyone can read (the roll call counts them). A paper proxy is recorded by a board
+    // Proxies. Members read them (the roll call counts them). A paper proxy is recorded by a board
     // member (the Secretary) with the witness and date. An electronic proxy comes from a logged-in
     // owner the board has linked to that lot on the Members page, who agreed to sign electronically,
     // so it's filed with the Secretary as it's signed. No proxy for a lot that can't vote (3.1.6).
@@ -130,7 +144,7 @@ service cloud.firestore {
                 && d.signerUid == request.auth.uid && ownsLot(d.lot))
           );
       }
-      allow read: if true;
+      allow read: if isMember();
       allow create: if validNew(request.resource.data);
       // Revoke (board, or the owner who signed it) or confirm (board): only that field is added, once.
       // Refile: a revoked proxy is replaced.
@@ -143,9 +157,10 @@ service cloud.firestore {
                     || ('revoked' in resource.data && validNew(request.resource.data));
       allow delete: if false;
     }
-    // The public half of a project out for bids: scope, location, deadline. No budget, no owners.
+    // The vendor-facing half of a project out for bids: scope, location, deadline. No budget, no owners.
+    // Readable by anyone logged in with a verified email (vendors log in on the bid page).
     match /bidRequests/{id} {
-      allow read: if true;
+      allow read: if verifiedEmail();
       allow write: if isBoard();
     }
     // Projects hold budgets and sealed bids, so they're board-only until the members model lands

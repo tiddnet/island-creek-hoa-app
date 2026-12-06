@@ -32,7 +32,7 @@ Three pieces, none of which know about the others' internals:
                                        │ write (meetings only, live)
                                        │ straight from the browser,
                                        │ no server in between
-                              anyone with the site URL
+                              logged-in members (rules)
 ```
 
 **Why split it this way:** the *private* repo (`island-creek-hoa`) is where
@@ -156,42 +156,27 @@ behind an environment variable, and don't panic if a
 scanner flags it again — just resolve the alert with an explanation, the
 way alert #1 was resolved.
 
-## Current security posture (and the auth plan)
+## Current security posture
 
-Right now, `firestore.rules` allows anyone who can reach `firestore.googleapis.com`
-with this project's ID to read and write **both** `roster` and `meetings` —
-there is no login, no per-user identity, no distinction between "the person
-running this meeting" and "anyone who found the URL." That's acceptable
-today because:
-- the site URL isn't linked from anywhere public or search-indexed
-- the person with practical authority over this data (the operator) is
-  also the only person currently using the tool
-- the data itself is low-stakes (county-public ownership info + informal
-  meeting attendance, not financial or legally binding records)
+Everything except the home page (`index.html`) is behind login.
 
-**This changes once more than one real person uses the tool, or the URL
-circulates beyond the HOA board.** The planned fix, when that happens:
+- **Who's in.** Firebase Auth email links (passwordless). Logging in alone grants nothing. A
+  *member* is a board member (`boardMembers/{email}`) or an owner the board approved on the
+  Members page (`members/{uid}`, `status: approved`). `isMember()` in `firestore.rules` and
+  `requireMember()` in the bridge check the same thing.
+- **Pages.** Every member page is wrapped in `SiteGate` (`src/shared/SiteGate.tsx`), which shows the
+  login, then the ask to be confirmed, until the person is a member. Board pages add `BoardGate`. The
+  bid page asks for a login before it loads the project; any verified email will do.
+- **Data.** `roster`, `meetings`, `settings` and `proxies` are readable only by members; `projects`,
+  bids, `members` and `lotStanding` by the board; `bidRequests` by anyone logged in. No browser writes
+  the roster: `scripts/seed_roster.py` authenticates with Google credentials, which skip the rules.
+- **Files.** Every library file is private to the HOA Google account. Governing documents are served
+  through the bridge to members, everything else to the board. Nothing is shared by link.
 
-1. Add Firebase Authentication (email/password or Google sign-in — either
-   works with zero extra backend code, same as everything else here).
-2. Maintain a small allowlist of authorized emails/UIDs (a new Firestore
-   collection, e.g. `admins/{uid}`, or a Firebase custom claim).
-3. Change `firestore.rules` so:
-   - `roster` writes require the requester's UID to be in the allowlist
-     (currently the seed script bypasses rules entirely by having them
-     open — once locked down, the seed script will need to authenticate
-     too, e.g. via a Firebase Admin SDK service account run only locally,
-     never committed).
-   - `meetings` writes require *any* authenticated user (or also the
-     allowlist, if attendance-taking should be restricted to board
-     members specifically rather than all owners).
-4. Add a sign-in screen/button to both pages using the Firebase Auth JS
-   SDK (same `firebase` npm package already used for Firestore).
-
-None of this is built yet. It's deliberately deferred — building an auth
-system for a single-operator tool would have been solving a problem that
-doesn't exist yet, per the same reasoning that kept the rest of this
-project scoped to what was actually asked for.
+What can't be hidden on free GitHub Pages: the HTML, JavaScript and CSS (and this public repo), the
+Firebase web config and the bridge URL. None of them contains owner data or grants access. Pages
+carry `noindex` so search engines skip them. Someone who sees a member's screen, or a file a member
+downloads and forwards, is outside what the app can control.
 
 ## The HOA Google account bridge (files)
 
@@ -205,7 +190,7 @@ files) and vendors' quote PDFs, instead of Firebase Storage, which would need th
                                                               │   boardMembers/{email} (rules decide)
                                                               ▼
                                                           HOA Drive: Island Creek HOA Library/
-                                                            Governing documents/ (anyone with link)
+                                                            Governing documents/ (members)
                                                             Minutes/           (board only)
                                                             Vendor quotes and proposals/<project>/ (board only)
                                                             Projects/          (board only)
@@ -220,7 +205,6 @@ page offers only quote links, and Board settings hides the calendar button. The 
 
 ## What's missing / known limitations
 
-- **No auth** (see above) — the biggest one, tracked deliberately.
 - **No history.** `meetings/{date}` only ever holds the *current* state for
   that day. If you need "how attendance changed over the course of the
   meeting" or an audit trail, that's not captured — every write overwrites

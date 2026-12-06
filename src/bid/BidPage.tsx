@@ -23,17 +23,41 @@ import { bridgeReady, uploadBidQuote, pdfProblem, MAX_PDF_MB, BridgeError } from
 const projectId = new URLSearchParams(location.search).get("p")
 const when = (d: Date) => d.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
 
-/** The public page a vendor opens from the board's link. Shows only what the board published. */
-export function BidPage() {
-  const { request, error } = useBidRequest(projectId)
+const unavailable = (
+  <Container className="py-5">
+    <EmptyState size="lg" pictogram={Receipt} title="This bid page isn't available" description="Check the link you were sent, or ask the Island Creek HOA board for a new one." />
+  </Container>
+)
 
-  if (!projectId || request === null) {
+/**
+ * The page a vendor opens from the board's link. Like the rest of the site it's behind login, but any
+ * verified email will do (firestore.rules: bidRequests): the vendor logs in, then sees the scope and bids.
+ * Vendors never become members, so they see nothing else.
+ */
+export function BidPage() {
+  const user = useUser()
+  if (!projectId) return unavailable
+  if (user === undefined) return <Container className="py-5"><InlineLoading description="Checking login" /></Container>
+  if (!user) {
     return (
-      <Container className="py-5">
-        <EmptyState size="lg" pictogram={Receipt} title="This bid page isn't available" description="Check the link you were sent, or ask the Island Creek HOA board for a new one." />
-      </Container>
+      <>
+        <PageHeader title="Island Creek HOA bid page" description="Island Creek HOA, Avon NC, is asking for bids." />
+        <Container width="readable" className="py-5">
+          <EmailLogin
+            title="Log in to see the project"
+            intro="Enter your work email and we'll send you a link that brings you back here. No password needed. Once you're in, you'll see the scope and deadline and can send a sealed bid that only the HOA board can read."
+          />
+        </Container>
+      </>
     )
   }
+  return <BidRequestPage user={user} />
+}
+
+function BidRequestPage({ user }: { user: User }) {
+  const { request, error } = useBidRequest(projectId)
+
+  if (request === null) return unavailable
   if (error) {
     return (
       <Container className="py-5">
@@ -61,7 +85,7 @@ export function BidPage() {
         <Stack gap="xl">
           <Scope request={request} />
           <Separator />
-          <YourBid request={request} open={open} />
+          <YourBid user={user} request={request} open={open} />
         </Stack>
       </Container>
     </>
@@ -89,22 +113,10 @@ function Scope({ request }: { request: BidRequest }) {
   )
 }
 
-function YourBid({ request, open }: { request: BidRequest; open: boolean }) {
-  const user = useUser()
-  const { bid, error } = useMyBid(projectId, user?.uid ?? null)
+function YourBid({ user, request, open }: { user: User; request: BidRequest; open: boolean }) {
+  const { bid, error } = useMyBid(projectId, user.uid)
   const closes = when(request.closesAt.toDate())
 
-  if (user === undefined) return <InlineLoading description="Loading" />
-  if (!user) {
-    return open ? (
-      <EmailLogin
-        title="Send a bid"
-        intro="Enter your work email and we'll send you a link that brings you back here. No password needed. Your bid is sealed: only the HOA board can read it."
-      />
-    ) : (
-      <Callout kind="info" title="Bidding has closed">The board is no longer taking bids for this project.</Callout>
-    )
-  }
   if (error) return <InlineNotification kind="error" title="Can't load your bid." subtitle="Check your connection and reload the page." />
   if (bid === undefined) return <InlineLoading description="Loading your bid" />
 

@@ -4,11 +4,14 @@ import "@/styles/app.css"
 import { TooltipProvider } from "@/components/vita/tooltip"
 import { Toaster } from "@/components/vita/notification"
 import { Library } from "./Library"
+import { SiteGate } from "@/shared/SiteGate"
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <TooltipProvider>
-      <Library />
+      <SiteGate>
+        <Library />
+      </SiteGate>
       <Toaster />
     </TooltipProvider>
   </StrictMode>,
