@@ -20,9 +20,11 @@ import { Copy, Launch } from "@/components/vita/icons"
 import { Receipt } from "@/components/vita/pictograms"
 import {
   useBidRequest, openBids, closeBids, updateBidRequest, closingTime, proposeAward, bidPageUrl, money,
-  type Project, type Bid, type BidRequest,
+  type Project, type Bid, type BidRequest, type QuoteFile,
 } from "@/lib/projects"
 import { toIso, fromIso } from "@/lib/dates"
+import { auth } from "@/lib/auth"
+import { openLibraryFile } from "@/lib/bridge"
 
 const longDate = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
 
@@ -149,8 +151,11 @@ const columns = (awardedId?: string): DataTableColumn<Bid>[] => [
     key: "quote",
     header: "Quote",
     cell: (b) =>
-      b.quoteUrl ? (
-        <Link href={b.quoteUrl} target="_blank" rel="noopener noreferrer">Open quote</Link>
+      b.quoteFile || b.quoteUrl ? (
+        <Inline gap="sm" wrap>
+          {b.quoteFile && <QuoteFileLink file={b.quoteFile} />}
+          {b.quoteUrl && <Link href={b.quoteUrl} target="_blank" rel="noopener noreferrer">{b.quoteFile ? "Open link" : "Open quote"}</Link>}
+        </Inline>
       ) : (
         "—"
       ),
@@ -236,5 +241,28 @@ function ProposeAward({ project, bid, onClose }: { project: Project; bid: Bid | 
         </ModalFooter>
       </ModalContent>
     </Modal>
+  )
+}
+
+/** A quote PDF kept in the HOA's Google Drive. It opens through the bridge, which checks the board login. */
+function QuoteFileLink({ file }: { file: QuoteFile }) {
+  const [state, setState] = useState<"idle" | "opening" | "failed">("idle")
+  const user = auth.currentUser
+  if (!user) return null
+  return (
+    <Inline gap="sm">
+      <Link
+        href="#"
+        onClick={(e) => {
+          e.preventDefault()
+          setState("opening")
+          openLibraryFile(file.id, user).then(() => setState("idle"), () => setState("failed"))
+        }}
+      >
+        Open PDF
+      </Link>
+      {state === "opening" && <InlineLoading description="Opening" />}
+      {state === "failed" && <InlineLoading status="error" description="Couldn't open" />}
+    </Inline>
   )
 }

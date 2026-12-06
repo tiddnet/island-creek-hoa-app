@@ -90,7 +90,7 @@ service cloud.firestore {
         }
         function validBid(d) {
           return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
-                                   'price', 'timeline', 'quoteUrl', 'notes', 'submittedAt', 'updatedAt'])
+                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'notes', 'submittedAt', 'updatedAt'])
             && d.keys().hasAll(['company', 'contactName', 'email', 'price', 'timeline', 'insured', 'submittedAt'])
             && str(d, 'company', 1, 120) && str(d, 'contactName', 1, 120) && str(d, 'timeline', 1, 200)
             && d.email == request.auth.token.email
@@ -100,7 +100,11 @@ service cloud.firestore {
             && (!('license' in d) || str(d, 'license', 0, 200))
             && (!('insurance' in d) || str(d, 'insurance', 0, 300))
             && (!('notes' in d) || str(d, 'notes', 0, 2000))
-            && (!('quoteUrl' in d) || d.quoteUrl == '' || d.quoteUrl.matches('https://[^ ]{1,500}'));
+            && (!('quoteUrl' in d) || d.quoteUrl == '' || d.quoteUrl.matches('https://[^ ]{1,500}'))
+            // A PDF the vendor uploaded to the HOA's Drive through the bridge (apps-script/Code.gs).
+            && (!('quoteFile' in d) || d.quoteFile == null
+                || (d.quoteFile is map && d.quoteFile.keys().hasOnly(['id', 'name'])
+                    && str(d.quoteFile, 'id', 1, 200) && str(d.quoteFile, 'name', 1, 200)));
         }
         allow read: if isBoard() || (request.auth != null && request.auth.uid == uid);
         allow create: if verifiedEmail() && request.auth.uid == uid && biddingOpen()

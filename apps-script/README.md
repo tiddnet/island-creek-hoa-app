@@ -1,0 +1,61 @@
+# HOA Google account bridge
+
+A small Apps Script web app that lets the site use the HOA's shared Google account without a server
+or a paid Firebase plan. It runs **as the HOA account** and does three things:
+
+| Action | Who can call it | What it does |
+| --- | --- | --- |
+| `list` | Anyone for *Bylaws and rules*; board members for *Minutes* and *Project files* | Lists the files in a library folder |
+| `download` | Board members | Returns a file's bytes (Google Docs as PDF), for board-only files |
+| `upload` | Board members | Adds a PDF to *Bylaws and rules* or *Minutes* |
+| `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves the vendor's quote PDF in that project's folder, replacing their earlier one |
+
+## How it decides who is calling
+
+The web app URL is public, so the script trusts nothing it is sent:
+
+1. Signed-in callers send their Firebase ID token. The script asks Google's Identity Toolkit
+   (`accounts:lookup`) whether it is valid and whose it is. The email must be verified.
+2. For board-only actions it reads `boardMembers/{email}` from Firestore **using the caller's own token**,
+   so `firestore.rules` decides who is on the board, exactly as in the app. The script has no Firebase
+   credentials of its own and can't write to Firestore.
+3. It touches only files inside the library folder it created. Uploads must be PDFs (checked by their
+   first bytes), at most 10 MB.
+
+Owner data never goes through the bridge.
+
+## Set it up (about 15 minutes, once)
+
+Do all of this signed in to the **HOA Google account**.
+
+1. **Make the HOA account an owner of the Firebase project** (recommended, so the app isn't tied to one person; the bridge works without it). In the Firebase Console, open the
+   project → Project settings → Users and permissions → Add member → the HOA account's email → role
+   Owner. Accept the invitation in the HOA account's Gmail. Keep your own account as Owner too until
+   everything works; then you can lower it to Editor or remove it.
+2. **Create the script.** Go to [script.google.com](https://script.google.com) → New project. Name it
+   "Island Creek HOA bridge". Replace the contents of `Code.gs` with this folder's `Code.gs`.
+   In Project Settings, tick "Show appsscript.json manifest file in editor", then replace
+   `appsscript.json` with this folder's copy.
+3. **Create the library folders.** In the editor, choose `setup` from the function menu and press Run.
+   Approve the permissions it asks for (Drive, and connecting to external services). It creates
+   **Island Creek HOA Library** in the HOA account's Drive with *Bylaws and rules*, *Minutes* and
+   *Projects*, and makes *Bylaws and rules* viewable by anyone with the link. The log shows the folder's link.
+4. **Deploy.** Deploy → New deployment → type Web app. Execute as: *Me*. Who has access: *Anyone*.
+   Copy the web app URL (it ends in `/exec`).
+5. **Connect the site.** Paste the URL into `BRIDGE_URL` in `src/lib/bridge.ts` and merge. The
+   Library page and bid PDF uploads turn on by themselves.
+6. **Publish the updated `firestore.rules`** (Firebase Console → Firestore Database → Rules), so bids can
+   carry the uploaded quote.
+7. **Add the governing documents.** Drop the bylaws, the Declaration (Book 2520 Page 104) and the
+   Articles of Incorporation into *Bylaws and rules*, either in Drive or from the Library page.
+
+## Changing the script later
+
+Paste the new `Code.gs`, then Deploy → Manage deployments → edit the existing deployment → Version:
+New version. Editing the existing deployment keeps the same URL, so the site needs no change.
+
+## Limits
+
+All free. A free Google account allows Apps Script 20,000 outside calls and 90 minutes of trigger time a
+day, and Drive's 15 GB is shared with the account's Gmail and Photos. See
+[Apps Script quotas](https://developers.google.com/apps-script/guides/services/quotas).

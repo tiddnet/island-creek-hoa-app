@@ -12,11 +12,13 @@ import { InlineLoading } from "@/components/vita/loading"
 import { EmptyState } from "@/components/vita/empty-state"
 import { Separator } from "@/components/vita/separator"
 import { Link } from "@/components/vita/link"
+import { FileUploader, type UploadFile } from "@/components/vita/file-uploader"
 import { Receipt } from "@/components/vita/pictograms"
 import { EmailLogin } from "@/shared/EmailLogin"
 import { useUser, logOut } from "@/lib/auth"
-import { useBidRequest, useMyBid, submitBid, money, type BidFields, type BidRequest, type Bid } from "@/lib/projects"
+import { useBidRequest, useMyBid, submitBid, money, type BidFields, type BidRequest, type Bid, type QuoteFile } from "@/lib/projects"
 import type { User } from "firebase/auth"
+import { bridgeReady, uploadBidQuote, pdfProblem, MAX_PDF_MB, BridgeError } from "@/lib/bridge"
 
 const projectId = new URLSearchParams(location.search).get("p")
 const when = (d: Date) => d.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
@@ -133,18 +135,19 @@ function YourBid({ request, open }: { request: BidRequest; open: boolean }) {
   )
 }
 
-const blank: BidFields = { company: "", contactName: "", phone: "", license: "", insured: false, insurance: "", price: 0, timeline: "", quoteUrl: "", notes: "" }
+const blank: BidFields = { company: "", contactName: "", phone: "", license: "", insured: false, insurance: "", price: 0, timeline: "", quoteUrl: "", quoteFile: null, notes: "" }
 const pick = (b: Bid | null): BidFields => (b ? { ...blank, ...Object.fromEntries(Object.keys(blank).map((k) => [k, b[k as keyof BidFields]])) } as BidFields : blank)
 
 function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
   const [f, setF] = useState<BidFields>(pick(bid))
   const [price, setPrice] = useState<number | null>(bid ? bid.price : null)
   const [state, setState] = useState<"idle" | "sending" | "failed">("idle")
+  const [uploading, setUploading] = useState(false)
   useEffect(() => { if (bid) { setF(pick(bid)); setPrice(bid.price) } }, [bid?.updatedAt?.toMillis(), bid?.submittedAt?.toMillis()])
   const set = <K extends keyof BidFields>(k: K) => (v: BidFields[K]) => setF((x) => ({ ...x, [k]: v }))
 
   const urlOk = !f.quoteUrl.trim() || /^https:\/\/\S{1,500}$/.test(f.quoteUrl.trim())
-  const ready = f.company.trim() && f.contactName.trim() && f.timeline.trim() && price != null && price >= 0 && urlOk
+  const ready = f.company.trim() && f.contactName.trim() && f.timeline.trim() && price != null && price >= 0 && urlOk && !uploading
 
   return (
     <form
@@ -169,8 +172,17 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
         {f.insured && (
           <TextInput label="Insurer and policy number" optional maxLength={300} value={f.insurance} onChange={(e) => set("insurance")(e.target.value)} />
         )}
+        {bridgeReady && (
+          <QuotePdf
+            user={user}
+            company={f.company.trim()}
+            file={f.quoteFile}
+            onChange={(q) => set("quoteFile")(q)}
+            onBusy={setUploading}
+          />
+        )}
         <TextInput
-          label="Link to your written quote"
+          label={bridgeReady ? "Or a link to your written quote" : "Link to your written quote"}
           optional
           type="url"
           inputMode="url"
@@ -191,5 +203,61 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
         </div>
       </Stack>
     </form>
+  )
+}
+
+/**
+ * The vendor's written quote as a PDF. It uploads as soon as it's picked, straight to the HOA's Google Drive,
+ * and is attached to the bid when the bid is sent. Picking another PDF replaces it.
+ */
+function QuotePdf({ user, company, file, onChange, onBusy }: {
+  user: User
+  company: string
+  file: QuoteFile | null
+  onChange: (f: QuoteFile | null) => void
+  onBusy: (busy: boolean) => void
+}) {
+  const [pending, setPending] = useState<UploadFile | null>(null)
+  const shown: UploadFile[] = pending ? [pending] : file ? [{ id: file.id, name: file.name, status: "complete" }] : []
+
+  const add = (picked: File[]) => {
+    const pdf = picked[0]
+    if (!pdf) return
+    const problem = pdfProblem(pdf)
+    if (problem) return setPending({ id: "pending", name: pdf.name, status: "error", error: problem })
+    setPending({ id: "pending", name: pdf.name, status: "uploading" })
+    onBusy(true)
+    uploadBidQuote(projectId!, company, pdf, user)
+      .then(
+        (r) => {
+          setPending(null)
+          onChange(r)
+        },
+        (e) =>
+          setPending({
+            id: "pending",
+            name: pdf.name,
+            status: "error",
+            error: e instanceof BridgeError && e.code !== "failed" ? e.message : "The upload didn't finish. Check your connection and try again.",
+          }),
+      )
+      .finally(() => onBusy(false))
+  }
+
+  return (
+    <FileUploader
+      variant="button"
+      multiple={false}
+      label="Written quote"
+      description={`Optional. One PDF, up to ${MAX_PDF_MB} MB. Only the HOA board can open it.`}
+      accept=".pdf,application/pdf"
+      maxSizeMb={MAX_PDF_MB}
+      files={shown}
+      onFilesAdded={add}
+      onRemove={() => {
+        if (pending) setPending(null)
+        else onChange(null)
+      }}
+    />
   )
 }

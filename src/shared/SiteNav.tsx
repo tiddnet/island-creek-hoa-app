@@ -6,6 +6,7 @@ const pages = [
   { id: "directory", href: "index.html", label: "Directory" },
   { id: "roll-call", href: "roll-call.html", label: "Roll call" },
   { id: "projects", href: "projects.html", label: "Projects" },
+  { id: "library", href: "library.html", label: "Library" },
   { id: "proxy", href: "proxy.html", label: "Proxies" },
   { id: "settings", href: "settings.html", label: "Board settings" },
 ] as const

@@ -193,6 +193,27 @@ system for a single-operator tool would have been solving a problem that
 doesn't exist yet, per the same reasoning that kept the rest of this
 project scoped to what was actually asked for.
 
+## The HOA Google account bridge (files)
+
+The HOA has a shared Google account. Its Drive holds the **Library** (bylaws and rules, minutes, project
+files) and vendors' quote PDFs, instead of Firebase Storage, which would need the paid Blaze plan.
+
+```
+ browser ──(Firebase ID token + action, POST text/plain)──▶ Apps Script web app (runs as HOA account)
+                                                              │ accounts:lookup: is the token real?
+                                                              │ Firestore REST, as the caller:
+                                                              │   boardMembers/{email} (rules decide)
+                                                              ▼
+                                                          HOA Drive: Island Creek HOA Library/
+                                                            Bylaws and rules/  (anyone with link)
+                                                            Minutes/           (board only)
+                                                            Projects/<project>/ (board only, vendor quotes)
+```
+
+The script is in [`apps-script/`](../apps-script/README.md), with its setup steps. The site finds it through
+`BRIDGE_URL` in `src/lib/bridge.ts`; while that is empty the Library page says it isn't connected and the bid
+page offers only quote links.
+
 ## What's missing / known limitations
 
 - **No auth** (see above) — the biggest one, tracked deliberately.
