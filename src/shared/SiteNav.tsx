@@ -1,25 +1,31 @@
 import { Inline } from "@/components/vita/layout"
 import { Link } from "@/components/vita/link"
 import { logOut } from "@/lib/auth"
-import { useAccess } from "@/shared/SiteGate"
+import { useAccess, type Access } from "@/shared/SiteGate"
 
 const base = import.meta.env.BASE_URL
 const pages = [
-  { id: "directory", href: "directory.html", label: "Directory", board: false },
-  { id: "roll-call", href: "roll-call.html", label: "Roll call", board: false },
-  { id: "projects", href: "projects.html", label: "Projects", board: true },
-  { id: "library", href: "library.html", label: "Library", board: false },
-  { id: "proxy", href: "proxy.html", label: "Proxies", board: false },
-  { id: "settings", href: "settings.html", label: "Board settings", board: true },
-  { id: "members", href: "members.html", label: "Members", board: true },
+  { id: "directory", href: "directory.html", label: "Directory", for: "member" },
+  { id: "roll-call", href: "roll-call.html", label: "Roll call", for: "voter" },
+  { id: "projects", href: "projects.html", label: "Projects", for: "staff" },
+  { id: "library", href: "library.html", label: "Library", for: "member" },
+  { id: "proxy", href: "proxy.html", label: "Proxies", for: "voter" },
+  { id: "settings", href: "settings.html", label: "Board settings", for: "board" },
+  { id: "members", href: "members.html", label: "Members", for: "staff" },
 ] as const
 
-/** The pages of the app. Navigation, so Links, not Buttons. Board pages show only to board members. */
+const shows = (f: (typeof pages)[number]["for"], a: Access | null) =>
+  f === "member" || (f === "voter" ? !a || a.board || a.owner : f === "staff" ? a?.staff : a?.board)
+
+/**
+ * The pages of the app. Navigation, so Links, not Buttons. Staff and board pages show only to those who can use them;
+ * the property manager doesn't vote, so the roll call and proxies don't show for her.
+ */
 export function SiteNav({ current }: { current: (typeof pages)[number]["id"] }) {
   const access = useAccess()
   return (
     <Inline gap="lg" wrap className="no-print" role="navigation" aria-label="Pages">
-      {pages.filter((p) => !p.board || access?.board).map((p) => (
+      {pages.filter((p) => shows(p.for, access)).map((p) => (
         <Link key={p.id} className="py-3" href={`${base}${p.href}`} aria-current={current === p.id ? "page" : undefined} inline={current === p.id}>
           {p.label}
         </Link>

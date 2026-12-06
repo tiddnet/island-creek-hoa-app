@@ -25,6 +25,7 @@ import {
 } from "@/lib/projects"
 import { toIso, fromIso } from "@/lib/dates"
 import { auth } from "@/lib/auth"
+import { useAccess } from "@/shared/SiteGate"
 import { openLibraryFile, uploadToLibrary, bridgeReady } from "@/lib/bridge"
 import { QuoteFiles } from "@/shared/QuoteFiles"
 
@@ -143,7 +144,7 @@ const columns = (awardedId?: string): DataTableColumn<Bid>[] => [
       <Inline gap="sm" wrap>
         <span className="whitespace-normal break-words">{b.company}</span>
         {b.id === awardedId && <Tag tone="success" size="sm">Awarded</Tag>}
-        {b.enteredBy && <Tag size="sm">Entered by the board</Tag>}
+        {b.enteredBy && <Tag size="sm">Entered by the HOA</Tag>}
       </Inline>
     ),
   },
@@ -174,6 +175,8 @@ const columns = (awardedId?: string): DataTableColumn<Bid>[] => [
 const receivedDate = (b: Bid) => (b.receivedOn ? fromIso(b.receivedOn) : b.submittedAt?.toDate())
 
 function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefined }) {
+  // Awards are the board's vote, so only board members propose one. The property manager records and edits bids.
+  const board = !!useAccess()?.board
   const [awarding, setAwarding] = useState<Bid | null>(null)
   // null: closed. "new": recording a new bid. A bid: changing one the board entered.
   const [recording, setRecording] = useState<Bid | "new" | null>(null)
@@ -190,7 +193,7 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
         <Button variant="secondary" icon={Add} onClick={() => setRecording("new")}>Record a bid</Button>
       </Inline>
       <Text tone="muted">
-        Bids are sealed: vendors can't see each other's bids, and only board members can read them. Got a bid by email or on paper? Record it here so it's compared with the rest.
+        Bids are sealed: vendors can't see each other's bids, and only board members and the property manager can read them. Got a bid by email or on paper? Record it here so it's compared with the rest.
       </Text>
       {bids.length > 0 && (
         <KpiGroup>
@@ -220,13 +223,13 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
               ...(b.insurance || b.insured ? [{ id: "insurance", cells: ["Insurance", b.insurance || "Insured"] }] : []),
               { id: "notes", cells: ["Notes", <span key="n" className="whitespace-pre-wrap">{b.notes || "—"}</span>] },
               ...(b.enteredBy ? [{ id: "entered", cells: ["Entered by", b.enteredBy] }] : []),
-              ...(b.updatedBy ? [{ id: "changedBy", cells: ["Changed by", `${b.updatedBy} (board)`] }] : []),
+              ...(b.updatedBy ? [{ id: "changedBy", cells: ["Changed by", b.updatedBy] }] : []),
               ...(b.updatedAt ? [{ id: "updated", cells: ["Last changed", b.updatedAt.toDate().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })] }] : []),
             ]}
           />
         )}
         rowActions={(b) => {
-          const award = b.id === project.awarded?.bidId ? null : <Button size="sm" variant="ghost" onClick={() => setAwarding(b)}>Propose award</Button>
+          const award = !board || b.id === project.awarded?.bidId ? null : <Button size="sm" variant="ghost" onClick={() => setAwarding(b)}>Propose award</Button>
           // Any bid can be changed by the board when a vendor emails a revision; only bids the board entered can be removed.
           return (
             <ButtonSet>
@@ -301,7 +304,7 @@ function RecordBid({ project, bid, open, onClose }: { project: Project; bid: Bid
           description={
             vendorsOwn
               ? `For a revision ${bid.company} sent by email: a new total, a new quote or notes. The bid shows you changed it.`
-              : bid ? "Update it when the vendor sends a revision." : "For a bid that came by email, by phone or on paper. It's marked as entered by the board."
+              : bid ? "Update it when the vendor sends a revision." : "For a bid that came by email, by phone or on paper. It's marked as entered by the HOA."
           }
         />
         <ModalBody scroll>

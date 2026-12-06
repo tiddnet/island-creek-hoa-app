@@ -12,41 +12,20 @@ import { InlineLoading } from "@/components/vita/loading"
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction } from "@/components/vita/modal"
 import { TextInput, TextArea } from "@/components/vita/text-input"
 import { Add } from "@/components/vita/icons"
-import { Tools, Lock_01 } from "@/components/vita/pictograms"
+import { Tools } from "@/components/vita/pictograms"
 import { SiteNav } from "@/shared/SiteNav"
-import { EmailLogin } from "@/shared/EmailLogin"
-import { useUser, logOut } from "@/lib/auth"
-import { useIsBoard, useProjects, createProject, statusLabel, statusKind, money, type Project } from "@/lib/projects"
+import { BoardGate } from "@/shared/BoardGate"
+import { useProjects, createProject, statusLabel, statusKind, money, type Project } from "@/lib/projects"
 import { ProjectDetail } from "./ProjectDetail"
 
 const base = import.meta.env.BASE_URL
 export const projectHref = (id: string) => `${base}projects.html?id=${encodeURIComponent(id)}`
 
-/** Projects are board-only for now: bids are sealed, and budgets shouldn't reach vendors. */
+/** Projects are for the board and the property manager: bids are sealed, and budgets shouldn't reach vendors. */
 export function Projects() {
-  const user = useUser()
-  const board = useIsBoard(user)
   const id = new URLSearchParams(location.search).get("id")
-
-  let body: React.ReactNode
-  if (user === undefined || (user && board === undefined)) {
-    body = <InlineLoading description="Loading projects" />
-  } else if (!user) {
-    body = <EmailLogin title="Log in to see projects" intro="Projects and bids are for board members. Enter your email and we'll send you a login link." />
-  } else if (!board) {
-    body = (
-      <EmptyState
-        pictogram={Lock_01}
-        title="Projects are for board members"
-        description={`${user.email} isn't on the board list. Ask a board member to add you on the Members page.`}
-        action={<Button variant="secondary" onClick={() => logOut()}>Log out</Button>}
-      />
-    )
-  } else if (id) {
-    return <ProjectDetail id={id} />
-  } else {
-    body = <ProjectList />
-  }
+  if (id) return <BoardGate what="projects" staff>{() => <ProjectDetail id={id} />}</BoardGate>
+  const body = <BoardGate what="projects" staff>{() => <ProjectList />}</BoardGate>
 
   return (
     <>
@@ -119,7 +98,7 @@ function ProjectList() {
           }
         />
       )}
-      <Text variant="footnote" tone="muted">Only board members can see projects and bids.</Text>
+      <Text variant="footnote" tone="muted">Only board members and the property manager can see projects and bids.</Text>
       <NewProject open={adding} onOpenChange={setAdding} />
     </Stack>
   )

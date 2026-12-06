@@ -27,8 +27,7 @@ import {
 import type { Timestamp } from "firebase/firestore"
 import { useSettings, type AgendaItem } from "@/lib/settings"
 import { useProxies, proxyCounts, holderLabel, type Proxy } from "@/lib/proxies"
-import { useUser } from "@/lib/auth"
-import { useIsBoard } from "@/lib/projects"
+import { useAccess } from "@/shared/SiteGate"
 import { useStanding } from "@/lib/members"
 
 const { iso, display } = today()
@@ -49,10 +48,12 @@ export function RollCall() {
   // are published), the roll call still works without them.
   const { settings, error: settingsError } = useSettings()
   const { proxies, error: proxyError } = useProxies(iso)
-  // Lot standing is private to the board, so only a logged-in board member's roll call knows which lots
+  // Lot standing is private to the board and the property manager, so only their roll call knows which lots
   // can't vote (bylaws 3.1.6). Everyone else's works as before.
-  const board = useIsBoard(useUser())
-  const { standing } = useStanding(board === true)
+  const access = useAccess()
+  const { standing } = useStanding(!!access?.staff)
+  // The property manager follows along but doesn't vote or record (firestore.rules: meetings writes are board or owner).
+  const viewOnly = !!access && !access.board && !access.owner
   const [confirmClear, setConfirmClear] = useState(false)
   // On a phone the "Present" label crowds out the address, which is what people scan for; the switch shows the state.
   const phone = usePhone()
@@ -119,6 +120,13 @@ export function RollCall() {
       </div>
       <Container className="py-5">
         <Stack gap="xl">
+          {viewOnly && (
+            <InlineNotification
+              kind="info"
+              title="View only"
+              subtitle="Board members and owners record attendance and votes. As property manager, you can follow along."
+            />
+          )}
           <MeetingControl meeting={meeting} present={present.length} byProxy={byProxy} quorum={quorum} met={met} />
           <Stack gap="sm">
             <div className="max-w-56">
@@ -222,7 +230,7 @@ function Motions({ meeting, present: inRoom, proxyByLot, agenda, pastDue }: { me
         <InlineNotification
           kind="warning"
           title={`${barred.map((l) => l.address).join(", ")} can't vote.`}
-          subtitle="Assessments more than 30 days past due (bylaws 3.1.6), as marked on the Members page. Only board members see this."
+          subtitle="Assessments more than 30 days past due (bylaws 3.1.6), as marked on the Members page. Only board members and the property manager see this."
         />
       )}
       {notYetMoved.length > 0 && (

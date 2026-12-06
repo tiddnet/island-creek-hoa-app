@@ -15,7 +15,7 @@ import { Library as LibraryPictogram, Folder, Lock_01 } from "@/components/vita/
 import { SiteNav } from "@/shared/SiteNav"
 import { EmailLogin } from "@/shared/EmailLogin"
 import { useUser, logOut } from "@/lib/auth"
-import { useIsBoard } from "@/lib/projects"
+import { useAccess } from "@/shared/SiteGate"
 import {
   bridgeReady, useLibrary, uploadToLibrary, openLibraryFile, pdfProblem, MAX_PDF_MB, UPLOAD_ACCEPT, UPLOAD_KINDS, BridgeError,
   type FolderKey, type LibraryFile,
@@ -24,10 +24,14 @@ import {
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
 const fileSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 
-/** The HOA's files, kept in the HOA Google account's Drive. Governing documents are for members; the rest is for the board. */
+/**
+ * The HOA's files, kept in the HOA Google account's Drive. Governing documents are for members; the rest is for the
+ * board and the property manager (isStaff in apps-script/Code.gs).
+ */
 export function Library() {
   const user = useUser()
-  const board = useIsBoard(user)
+  const access = useAccess()
+  const board = access ? access.staff : user === null ? false : undefined
 
   return (
     <>
@@ -76,8 +80,8 @@ function BoardOnly({ user, board, children }: { user: User | null | undefined; b
     return (
       <EmptyState
         pictogram={Lock_01}
-        title="This folder is for board members"
-        description={`${user.email} isn't on the board list. Ask a board member to add you on the Members page.`}
+        title="This folder is for the board"
+        description={`${user.email} isn't on the board list. Minutes, vendor quotes and project files are for board members and the property manager.`}
         action={<Button variant="secondary" onClick={() => logOut()}>Log out</Button>}
       />
     )
@@ -94,9 +98,9 @@ const folderLabel: Record<FolderKey, string> = {
 
 const emptyCopy: Record<FolderKey, { title: string; description: string }> = {
   governing: { title: "No governing documents yet", description: "Add the bylaws, the Declaration and the Articles of Incorporation as PDFs so every confirmed owner can read them." },
-  minutes: { title: "No minutes yet", description: "Add approved minutes as PDFs. Only board members can see this folder." },
+  minutes: { title: "No minutes yet", description: "Add approved minutes as PDFs. Only board members and the property manager can see this folder." },
   quotes: { title: "No vendor quotes yet", description: "Quotes vendors upload on a bid page appear here, in a folder for each project. Add proposals that came by email or mail." },
-  projects: { title: "No project files yet", description: "Add contracts, plans and other project paperwork as PDFs. Only board members can see this folder." },
+  projects: { title: "No project files yet", description: "Add contracts, plans and other project paperwork as PDFs. Only board members and the property manager can see this folder." },
 }
 
 function FolderView({ folder, user, board }: { folder: FolderKey; user: User | null | undefined; board: boolean | undefined }) {
@@ -173,7 +177,7 @@ function AddPdf({ folder, user, onAdded }: { folder: FolderKey; user: User; onAd
       uploadToLibrary(folder, file, user).then(
         (r) => {
           setUploads((u) => u.filter((x) => x.id !== id))
-          toast({ kind: "success", title: `${r.name} added`, subtitle: folder === "governing" ? "Owners the board has confirmed can read it." : "Only board members can see it." })
+          toast({ kind: "success", title: `${r.name} added`, subtitle: folder === "governing" ? "Owners the board has confirmed can read it." : "Only board members and the property manager can see it." })
           onAdded()
         },
         (e) => update(id, { status: "error", error: e instanceof BridgeError && e.code !== "failed" ? e.message : "The upload didn't finish. Check your connection and try again." }),

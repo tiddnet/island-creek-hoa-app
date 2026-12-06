@@ -12,13 +12,17 @@ import { Lock_01 } from "@/components/vita/pictograms"
 import { EmailLogin } from "@/shared/EmailLogin"
 import { AskToLink } from "@/shared/AskToLink"
 import { useUser, logOut } from "@/lib/auth"
-import { useIsBoard } from "@/lib/projects"
+import { useIsBoard, useIsManager } from "@/lib/projects"
 import { useMyMember } from "@/lib/members"
 
 const base = import.meta.env.BASE_URL
 
-/** Who is looking at a member page. Only set inside SiteGate, once they're let in. */
-export type Access = { user: User; board: boolean }
+/**
+ * Who is looking at a member page. Only set inside SiteGate, once they're let in. `staff` is a board member or the
+ * property manager: projects, bids, lot standing and the board's library folders. `board` alone: settings, proxies,
+ * board membership, owner approvals, awards. `owner`: an owner the board approved, who can vote and file proxies.
+ */
+export type Access = { user: User; board: boolean; manager: boolean; staff: boolean; owner: boolean }
 const AccessContext = createContext<Access | null>(null)
 export const useAccess = () => useContext(AccessContext)
 
@@ -30,9 +34,10 @@ export const useAccess = () => useContext(AccessContext)
 export function SiteGate({ children }: { children: React.ReactNode }) {
   const user = useUser()
   const board = useIsBoard(user)
+  const manager = useIsManager(user)
   const { member, error } = useMyMember(user)
 
-  if (user === undefined || (user && (board === undefined || (!board && member === undefined && !error)))) {
+  if (user === undefined || (user && (board === undefined || manager === undefined || (!board && !manager && member === undefined && !error)))) {
     return <Outside><InlineLoading description="Checking login" /></Outside>
   }
   if (!user) {
@@ -50,8 +55,8 @@ export function SiteGate({ children }: { children: React.ReactNode }) {
       </Outside>
     )
   }
-  if (board || member?.status === "approved") {
-    return <AccessContext.Provider value={{ user, board: !!board }}>{children}</AccessContext.Provider>
+  if (board || manager || member?.status === "approved") {
+    return <AccessContext.Provider value={{ user, board: !!board, manager: !!manager, staff: !!(board || manager), owner: member?.status === "approved" }}>{children}</AccessContext.Provider>
   }
 
   const loggedInAs = (
