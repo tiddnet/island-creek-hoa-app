@@ -54,7 +54,13 @@ function setup() {
     if (f.getName() !== FOLDERS[key].name) f.setName(FOLDERS[key].name)
     props.setProperty('FOLDER_' + key, f.getId())
   })
-  makePrivate(root, 0)
+  const stuck = makePrivate(root, 0)
+  if (stuck.length) {
+    Logger.log('Still shared by link. Open each one as its owner -> Share -> General access -> Restricted, ' +
+      'or move a copy owned by the HOA account into the library:\n  ' + stuck.join('\n  '))
+  } else {
+    Logger.log('Nothing in the library is shared by link.')
+  }
   const cal = calendar()
   props.setProperty('CALENDAR', cal.getId())
   Logger.log('Library ready: ' + root.getUrl())
@@ -72,18 +78,37 @@ function calendar() {
   return cal
 }
 
-/** Removes "anyone with the link" sharing from a folder, its files and its subfolders (three levels down). */
-function makePrivate(folder, depth) {
-  unshare(folder)
+/**
+ * Removes "anyone with the link" sharing from a folder, its files and its subfolders (three levels down).
+ * Returns what it couldn't change (usually a file owned by another Google account, which only its owner can
+ * unshare), so setup() can list it instead of stopping halfway.
+ */
+function makePrivate(folder, depth, stuck) {
+  stuck = stuck || []
+  unshare(folder, stuck)
   const files = folder.getFiles()
-  while (files.hasNext()) unshare(files.next())
-  if (depth >= 3) return
-  const subs = folder.getFolders()
-  while (subs.hasNext()) makePrivate(subs.next(), depth + 1)
+  while (files.hasNext()) unshare(files.next(), stuck)
+  if (depth < 3) {
+    const subs = folder.getFolders()
+    while (subs.hasNext()) makePrivate(subs.next(), depth + 1, stuck)
+  }
+  return stuck
 }
 
-function unshare(item) {
-  if (item.getSharingAccess() !== DriveApp.Access.PRIVATE) item.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE)
+function unshare(item, stuck) {
+  try {
+    if (item.getSharingAccess() === DriveApp.Access.PRIVATE) return
+    item.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE)
+  } catch (e) {
+    // Link sharing a file got from its folder can take a moment to clear after the folder's does.
+    Utilities.sleep(1000)
+    try {
+      if (item.getSharingAccess() === DriveApp.Access.PRIVATE) return
+    } catch (e2) { /* fall through */ }
+    let owner = 'another account'
+    try { owner = item.getOwner() ? item.getOwner().getEmail() : owner } catch (e3) { /* unknown */ }
+    stuck.push(item.getName() + ' (owner: ' + owner + ', ' + item.getUrl() + ')')
+  }
 }
 
 function findOrCreate(parent, name) {
