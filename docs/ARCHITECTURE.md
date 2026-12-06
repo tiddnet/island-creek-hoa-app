@@ -205,9 +205,10 @@ files) and vendors' quote PDFs, instead of Firebase Storage, which would need th
                                                               │   boardMembers/{email} (rules decide)
                                                               ▼
                                                           HOA Drive: Island Creek HOA Library/
-                                                            Bylaws and rules/  (anyone with link)
+                                                            Governing documents/ (anyone with link)
                                                             Minutes/           (board only)
-                                                            Projects/<project>/ (board only, vendor quotes)
+                                                            Vendor quotes and proposals/<project>/ (board only)
+                                                            Projects/          (board only)
                                                           HOA Calendar: "Island Creek HOA"
                                                             next owners' meeting + notice deadlines
 ```

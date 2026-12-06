@@ -31,7 +31,7 @@ export function Library() {
 
   return (
     <>
-      <PageHeader title="Library" description="Bylaws, minutes and project files, kept in the HOA's Google Drive." actions={<SiteNav current="library" />} />
+      <PageHeader title="Library" description="Governing documents, minutes, vendor quotes and project files, kept in the HOA's Google Drive." actions={<SiteNav current="library" />} />
       <Container className="py-5">
         {!bridgeReady ? (
           <EmptyState
@@ -44,8 +44,9 @@ export function Library() {
           <Tabs defaultValue="governing">
             <Stack gap="lg">
               <TabsList aria-label="Folders">
-                <TabsTrigger value="governing">Bylaws and rules</TabsTrigger>
+                <TabsTrigger value="governing">Governing documents</TabsTrigger>
                 <TabsTrigger value="minutes">Minutes</TabsTrigger>
+                <TabsTrigger value="quotes">Vendor quotes</TabsTrigger>
                 <TabsTrigger value="projects">Project files</TabsTrigger>
               </TabsList>
               <TabsContent value="governing">
@@ -53,6 +54,9 @@ export function Library() {
               </TabsContent>
               <TabsContent value="minutes">
                 <BoardOnly user={user} board={board}>{(u) => <FolderView folder="minutes" user={u} board />}</BoardOnly>
+              </TabsContent>
+              <TabsContent value="quotes">
+                <BoardOnly user={user} board={board}>{(u) => <FolderView folder="quotes" user={u} board />}</BoardOnly>
               </TabsContent>
               <TabsContent value="projects">
                 <BoardOnly user={user} board={board}>{(u) => <FolderView folder="projects" user={u} board />}</BoardOnly>
@@ -67,7 +71,7 @@ export function Library() {
 
 function BoardOnly({ user, board, children }: { user: User | null | undefined; board: boolean | undefined; children: (u: User) => React.ReactNode }) {
   if (user === undefined || (user && board === undefined)) return <InlineLoading description="Loading" />
-  if (!user) return <EmailLogin title="Log in to see this folder" intro="Minutes and project files are for board members. Enter your email and we'll send you a login link." />
+  if (!user) return <EmailLogin title="Log in to see this folder" intro="Minutes, vendor quotes and project files are for board members. Enter your email and we'll send you a login link." />
   if (!board) {
     return (
       <EmptyState
@@ -81,10 +85,18 @@ function BoardOnly({ user, board, children }: { user: User | null | undefined; b
   return <>{children(user)}</>
 }
 
+const folderLabel: Record<FolderKey, string> = {
+  governing: "Governing documents",
+  minutes: "Minutes",
+  quotes: "Vendor quotes and proposals",
+  projects: "Project files",
+}
+
 const emptyCopy: Record<FolderKey, { title: string; description: string }> = {
-  governing: { title: "No bylaws or rules yet", description: "Add the bylaws, the Declaration and the Articles of Incorporation as PDFs so every owner can read them." },
+  governing: { title: "No governing documents yet", description: "Add the bylaws, the Declaration and the Articles of Incorporation as PDFs so every owner can read them." },
   minutes: { title: "No minutes yet", description: "Add approved minutes as PDFs. Only board members can see this folder." },
-  projects: { title: "No project files yet", description: "Quotes vendors upload on a bid page appear here, in a folder for each project." },
+  quotes: { title: "No vendor quotes yet", description: "Quotes vendors upload on a bid page appear here, in a folder for each project. Add proposals that came by email or mail as PDFs." },
+  projects: { title: "No project files yet", description: "Add contracts, plans and other project paperwork as PDFs. Only board members can see this folder." },
 }
 
 function FolderView({ folder, user, board }: { folder: FolderKey; user: User | null | undefined; board: boolean | undefined }) {
@@ -92,12 +104,14 @@ function FolderView({ folder, user, board }: { folder: FolderKey; user: User | n
   const [opening, setOpening] = useState<string | null>(null)
   const [openFailed, setOpenFailed] = useState(false)
 
+  // An older copy of the script doesn't know a new folder ("bad-request"); setup creates it.
+  const setupNeeded = error?.code === "not-set-up" || error?.code === "bad-request"
   if (error) {
     return (
       <InlineNotification
         kind="error"
-        title={error.code === "not-set-up" ? "The library folders aren't set up yet." : "Can't load this folder."}
-        subtitle={error.code === "not-set-up" ? "Run setup in the HOA's Apps Script project, as apps-script/README.md describes." : "Check your connection and reload the page."}
+        title={setupNeeded ? "This folder isn't set up yet." : "Can't load this folder."}
+        subtitle={setupNeeded ? "Update the HOA's Apps Script project and run setup again, as apps-script/README.md describes." : "Check your connection and reload the page."}
       />
     )
   }
@@ -125,19 +139,19 @@ function FolderView({ folder, user, board }: { folder: FolderKey; user: User | n
           </Inline>
         ),
     },
-    ...(folder === "projects" ? [{ key: "group", header: "Project", sortable: true, cell: (f: LibraryFile) => f.group || "—" }] : []),
+    ...(folder === "quotes" || folder === "projects" ? [{ key: "group", header: "Project", sortable: true, cell: (f: LibraryFile) => f.group || "—" }] : []),
     { key: "updated", header: "Updated", sortable: true, cell: (f) => shortDate(f.updated) },
     { key: "size", header: "Size", align: "end", sortable: true, sortValue: (f) => f.size, cell: (f) => (f.size ? fileSize(f.size) : "—") },
   ]
 
-  const canAdd = board === true && user && folder !== "projects"
+  const canAdd = board === true && user
 
   return (
     <Stack gap="lg">
       {openFailed && <InlineNotification kind="error" title="Couldn't open that file." subtitle="Check your connection and try again." />}
       {canAdd && <AddPdf folder={folder} user={user} onAdded={reload} />}
       <DataTable
-        label={folder === "governing" ? "Bylaws and rules" : folder === "minutes" ? "Minutes" : "Project files"}
+        label={folderLabel[folder]}
         columns={columns}
         rows={files}
         emptyState={<EmptyState size="sm" pictogram={Folder} title={emptyCopy[folder].title} description={emptyCopy[folder].description} />}
@@ -149,7 +163,7 @@ function FolderView({ folder, user, board }: { folder: FolderKey; user: User | n
   )
 }
 
-function AddPdf({ folder, user, onAdded }: { folder: "governing" | "minutes"; user: User; onAdded: () => void }) {
+function AddPdf({ folder, user, onAdded }: { folder: FolderKey; user: User; onAdded: () => void }) {
   const [uploads, setUploads] = useState<UploadFile[]>([])
   const update = (id: string, patch: Partial<UploadFile>) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, ...patch } : x)))
 

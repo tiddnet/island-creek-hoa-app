@@ -32,7 +32,7 @@ export async function callBridge<T>(action: string, params: Record<string, unkno
   return body.result as T
 }
 
-export type FolderKey = "governing" | "minutes" | "projects"
+export type FolderKey = "governing" | "minutes" | "quotes" | "projects"
 export type LibraryFile = { id: string; name: string; mimeType: string; size: number; updated: string; group: string; url: string }
 
 /** Lists one library folder. Board-only folders need a signed-in board member. */
@@ -72,8 +72,8 @@ export function pdfProblem(file: File): string | null {
   return null
 }
 
-/** Board only: uploads a PDF to Bylaws and rules or Minutes. */
-export async function uploadToLibrary(folder: "governing" | "minutes", file: File, user: User) {
+/** Board only: uploads a PDF to a library folder. */
+export async function uploadToLibrary(folder: FolderKey, file: File, user: User) {
   return callBridge<{ id: string; name: string }>("upload", { folder, name: file.name, data: await toBase64(file) }, user)
 }
 
