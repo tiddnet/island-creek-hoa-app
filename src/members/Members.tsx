@@ -1,0 +1,386 @@
+import { useState } from "react"
+import type { User } from "firebase/auth"
+import { PageHeader } from "@/components/vita/page-header"
+import { Container, Stack } from "@/components/vita/layout"
+import { Heading, Text } from "@/components/vita/text"
+import { Button, ButtonSet } from "@/components/vita/button"
+import { TextInput } from "@/components/vita/text-input"
+import { MultiSelect } from "@/components/vita/dropdown"
+import { Toggle } from "@/components/vita/toggle"
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/vita/tabs"
+import { ContainedList, ContainedListItem } from "@/components/vita/contained-list"
+import { StatusIndicator } from "@/components/vita/status-indicator"
+import { EmptyState } from "@/components/vita/empty-state"
+import { InlineNotification, toast } from "@/components/vita/notification"
+import { InlineLoading } from "@/components/vita/loading"
+import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction, ConfirmModal } from "@/components/vita/modal"
+import { usePhone } from "@/components/vita/hooks/use-media"
+import { User as UserIcon, UserAdmin, UserFollow, Enterprise, Home } from "@/components/vita/icons"
+import { Group, Handshake, Collaboration } from "@/components/vita/pictograms"
+import { SiteNav } from "@/shared/SiteNav"
+import { BoardGate } from "@/shared/BoardGate"
+import { useRoster, type Lot } from "@/lib/meeting"
+import { useProjects, emailKey } from "@/lib/projects"
+import {
+  useMembers, useBoardMembers, useStanding, useVendors, linkLots, decline, blockVendor, unblock, addBoardMember, removeBoardMember, setPastDue,
+  type Member, type Vendor,
+} from "@/lib/members"
+
+const day = (m: { toDate(): Date } | undefined) => m?.toDate().toLocaleDateString("en-US", { month: "short", day: "numeric" })
+const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`)
+
+/** Board only: who can log in and what they can do, so nobody needs the Firebase Console. */
+export function Members() {
+  return (
+    <>
+      <PageHeader title="Members" description="Link owners to their lots, and manage vendors and the board." actions={<SiteNav current="members" />} />
+      <Container className="py-5">
+        <BoardGate what="members">{(user) => <MembersBody user={user} />}</BoardGate>
+      </Container>
+    </>
+  )
+}
+
+function MembersBody({ user }: { user: User }) {
+  const { members, error } = useMembers()
+  const { lots, error: rosterError } = useRoster()
+  const [tab, setTab] = useState(new URLSearchParams(location.search).get("tab") ?? "requests")
+
+  if (error || rosterError) return <InlineNotification kind="error" title="Can't load members." subtitle="Check your connection and reload the page. If it keeps happening, the updated Firestore rules may not be published yet." />
+  if (!members || !lots) return <InlineLoading description="Loading members" />
+
+  const pending = members.filter((m) => !m.status && !m.kind)
+  const changeTab = (t: string) => {
+    setTab(t)
+    const params = new URLSearchParams(location.search)
+    params.set("tab", t)
+    history.replaceState(null, "", `${location.pathname}?${params}`)
+  }
+
+  return (
+    <Tabs value={tab} onValueChange={changeTab}>
+      <Stack gap="lg">
+        <TabsList aria-label="Members">
+          <TabsTrigger value="requests">Requests{pending.length ? ` (${pending.length})` : ""}</TabsTrigger>
+          <TabsTrigger value="owners">Owners</TabsTrigger>
+          <TabsTrigger value="lots">Lots</TabsTrigger>
+          <TabsTrigger value="vendors">Vendors</TabsTrigger>
+          <TabsTrigger value="board">Board</TabsTrigger>
+        </TabsList>
+        <TabsContent value="requests"><Requests user={user} members={members} lots={lots} /></TabsContent>
+        <TabsContent value="owners"><Owners user={user} members={members} lots={lots} /></TabsContent>
+        <TabsContent value="lots"><Lots user={user} members={members} lots={lots} /></TabsContent>
+        <TabsContent value="vendors"><Vendors user={user} members={members} /></TabsContent>
+        <TabsContent value="board"><Board user={user} /></TabsContent>
+      </Stack>
+    </Tabs>
+  )
+}
+
+/** People who logged in on the Proxies page and asked to be linked to their lot. */
+function Requests({ user, members, lots }: { user: User; members: Member[]; lots: Lot[] }) {
+  const [linking, setLinking] = useState<Member | null>(null)
+  const pending = members.filter((m) => !m.status && !m.kind).sort((a, b) => (a.requestedAt?.toMillis() ?? 0) - (b.requestedAt?.toMillis() ?? 0))
+  const declined = members.filter((m) => m.status === "declined")
+
+  const item = (m: Member) => (
+    <ContainedListItem
+      key={m.id}
+      icon={UserIcon}
+      subtitle={[
+        m.email,
+        m.lotsClaimed?.length ? `Says they own ${list(m.lotsClaimed)}` : "Didn't name a lot",
+        m.note,
+        m.status === "declined" ? `Declined ${day(m.decidedAt)}` : m.requestedAt && `Asked ${day(m.requestedAt)}`,
+      ].filter(Boolean).join(" · ")}
+      action={
+        <ButtonSet>
+          <Button size="sm" variant="secondary" onClick={() => setLinking(m)}>Confirm owner</Button>
+          {m.status !== "declined" && (
+            <Button size="sm" variant="danger-ghost" feedback={{ loading: "Declining", error: "Not declined" }} onAction={async () => { await decline(user, m.id); toast({ kind: "success", title: `Declined ${m.name}` }) }}>
+              Decline
+            </Button>
+          )}
+        </ButtonSet>
+      }
+    >
+      {m.name}
+    </ContainedListItem>
+  )
+
+  return (
+    <Stack gap="lg">
+      {pending.length === 0 ? (
+        <EmptyState
+          pictogram={Group}
+          title="No requests waiting"
+          description="When an owner logs in on the Proxies page and asks to be linked to their lot, they appear here for you to confirm."
+        />
+      ) : (
+        <ContainedList label="Waiting for the board">{pending.map(item)}</ContainedList>
+      )}
+      {declined.length > 0 && <ContainedList label="Declined" kind="disclosed">{declined.map(item)}</ContainedList>}
+      <Text tone="muted">
+        A login proves an email address, not ownership. Check the name against the lot's owner before you confirm. Once confirmed, an owner's electronic proxies count without a separate check.
+      </Text>
+      <LinkLots user={user} member={linking} lots={lots} onClose={() => setLinking(null)} />
+    </Stack>
+  )
+}
+
+function LinkLots({ user, member, lots, onClose }: { user: User; member: Member | null; lots: Lot[]; onClose: () => void }) {
+  const [chosen, setChosen] = useState<string[]>([])
+  const [forId, setForId] = useState<string | null>(null)
+  // Start from the lots they named (or are linked to) each time the dialog opens for someone new.
+  if (member && forId !== member.id) {
+    setForId(member.id)
+    setChosen(member.lots?.length ? member.lots : (member.lotsClaimed ?? []).filter((l) => lots.some((x) => x.address === l)))
+  }
+  const owners = chosen.map((a) => lots.find((l) => l.address === a)?.owner).filter(Boolean) as string[]
+  return (
+    <Modal open={member !== null} onOpenChange={(o) => { if (!o) { onClose(); setForId(null) } }}>
+      <ModalContent>
+        <ModalHeader
+          title={member?.status === "approved" ? `Change ${member.name}'s lots` : `Confirm ${member?.name ?? ""} as an owner`}
+          description={member ? `${member.email}${member.note ? ` · ${member.note}` : ""}` : undefined}
+        />
+        <ModalBody>
+          <Stack gap="md">
+            <MultiSelect
+              label="Lots they own"
+              items={lots.map((l) => ({ value: l.address, label: l.address, description: l.owner }))}
+              value={chosen}
+              onValueChange={setChosen}
+            />
+            {owners.length > 0 && <Text tone="muted">On the roster: {list(owners)}.</Text>}
+            <Text variant="footnote" tone="muted">Each lot has one vote, however many logins are linked to it. Co-owners name one of them to vote (Declaration, Article 5).</Text>
+          </Stack>
+        </ModalBody>
+        <ModalFooter>
+          <ModalAction
+            disabled={chosen.length === 0 || chosen.length > 4}
+            onAction={async () => {
+              await linkLots(user, member!.id, chosen)
+              toast({ kind: "success", title: `${member!.name} linked to ${list(chosen)}` })
+            }}
+          >
+            {member?.status === "approved" ? "Save lots" : "Confirm owner"}
+          </ModalAction>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  )
+}
+
+/** Confirmed owners and their lots. */
+function Owners({ user, members, lots }: { user: User; members: Member[]; lots: Lot[] }) {
+  const [changing, setChanging] = useState<Member | null>(null)
+  const [unlinking, setUnlinking] = useState<Member | null>(null)
+  const owners = members.filter((m) => m.status === "approved").sort((a, b) => a.name.localeCompare(b.name))
+  return (
+    <Stack gap="lg">
+      {owners.length === 0 ? (
+        <EmptyState pictogram={Handshake} title="No confirmed owners yet" description="Owners you confirm on the Requests tab appear here with their lots." />
+      ) : (
+        <ContainedList label="Confirmed owners">
+          {owners.map((m) => (
+            <ContainedListItem
+              key={m.id}
+              icon={UserFollow}
+              tone="success"
+              subtitle={[m.email, list(m.lots ?? []), `Confirmed ${day(m.decidedAt)} by ${m.decidedBy}`].join(" · ")}
+              action={
+                <ButtonSet>
+                  <Button size="sm" variant="secondary" onClick={() => setChanging(m)}>Change lots</Button>
+                  <Button size="sm" variant="danger-ghost" onClick={() => setUnlinking(m)}>Unlink</Button>
+                </ButtonSet>
+              }
+            >
+              {m.name}
+            </ContainedListItem>
+          ))}
+        </ContainedList>
+      )}
+      <LinkLots user={user} member={changing} lots={lots} onClose={() => setChanging(null)} />
+      <ConfirmModal
+        open={unlinking !== null}
+        onOpenChange={(o) => !o && setUnlinking(null)}
+        title={`Unlink ${unlinking?.name ?? ""}?`}
+        description="Do this when they sell the lot. They can't file electronic proxies until you confirm them again. Proxies already filed stay filed."
+        confirmLabel="Unlink owner"
+        danger
+        onConfirm={() => unlinking && decline(user, unlinking.id)}
+      />
+    </Stack>
+  )
+}
+
+/** Every lot, who's linked to it, and whether its assessments are over 30 days past due (bylaws 3.1.6). */
+function Lots({ user, members, lots }: { user: User; members: Member[]; lots: Lot[] }) {
+  const { standing, error } = useStanding(true)
+  if (error) return <InlineNotification kind="error" title="Can't load lot standing." subtitle="Check your connection and reload the page." />
+  if (!standing) return <InlineLoading description="Loading lots" />
+  const pastDue = lots.filter((l) => standing[l.address]?.pastDue).length
+  return (
+    <Stack gap="lg">
+      <ContainedList label={pastDue ? `Lots: ${pastDue} can't vote` : "Lots"}>
+        {lots.map((l) => {
+          const linked = members.filter((m) => m.status === "approved" && m.lots?.includes(l.address)).map((m) => m.name)
+          const s = standing[l.address]
+          return (
+            <ContainedListItem
+              key={l.address}
+              icon={Home}
+              tone={s?.pastDue ? "warning" : "neutral"}
+              subtitle={[
+                `Owner on roster: ${l.owner}`,
+                linked.length ? `Linked: ${list(linked)}` : "No one linked",
+                s?.updatedBy && `Standing set by ${s.updatedBy} ${day(s.updatedAt)}`,
+              ].filter(Boolean).join(" · ")}
+              action={
+                <Toggle
+                  size="sm"
+                  label="Over 30 days past due"
+                  stateText={{ on: "Yes", off: "No" }}
+                  checked={!!s?.pastDue}
+                  onCheckedChange={(v) => setPastDue(user, l.address, v)}
+                />
+              }
+            >
+              {l.address}
+            </ContainedListItem>
+          )
+        })}
+      </ContainedList>
+      <Text tone="muted">
+        Bylaws 3.1.6: an owner more than 30 days behind on assessments can't vote. While a lot is marked, its owners can't file a proxy, and the roll call won't take its vote. Only board members and the lot's own linked owners can see this.
+      </Text>
+    </Stack>
+  )
+}
+
+/** Vendors who have sent a bid, and blocking one from bidding. */
+function Vendors({ user, members }: { user: User; members: Member[] }) {
+  const { projects } = useProjects(true)
+  const titles = Object.fromEntries((projects ?? []).map((p) => [p.id, p.title]))
+  const { vendors, error } = useVendors(titles)
+  const [blocking, setBlocking] = useState<Vendor | null>(null)
+  const byId = Object.fromEntries(members.map((m) => [m.id, m]))
+
+  if (error) return <InlineNotification kind="error" title="Can't load vendors." subtitle="Check your connection and reload the page." />
+  if (!vendors) return <InlineLoading description="Loading vendors" />
+
+  return (
+    <Stack gap="lg">
+      {vendors.length === 0 ? (
+        <EmptyState pictogram={Collaboration} title="No vendors yet" description="Vendors appear here once they send a bid from a project's bid page." />
+      ) : (
+        <ContainedList label="Vendors who have bid">
+          {vendors.map((v) => {
+            const m = byId[v.uid]
+            const blocked = m?.status === "blocked"
+            return (
+              <ContainedListItem
+                key={v.uid}
+                icon={Enterprise}
+                tone={blocked ? "neutral" : undefined}
+                subtitle={[v.contactName, v.email, v.phone, v.insured ? "Insured" : "Not insured", `Bid on ${list(v.projects)}`].filter(Boolean).join(" · ")}
+                action={
+                  blocked ? (
+                    <ButtonSet>
+                      <StatusIndicator kind="undefined" size="sm">Blocked</StatusIndicator>
+                      <Button size="sm" variant="ghost" feedback={{ loading: "Unblocking", error: "Not unblocked" }} onAction={() => unblock(m)}>Unblock</Button>
+                    </ButtonSet>
+                  ) : (
+                    <Button size="sm" variant="danger-ghost" onClick={() => setBlocking(v)}>Block</Button>
+                  )
+                }
+              >
+                {v.company}
+              </ContainedListItem>
+            )
+          })}
+        </ContainedList>
+      )}
+      <Text tone="muted">Any vendor with a bid page link can log in and bid. Their bids are sealed: only board members can read them.</Text>
+      <ConfirmModal
+        open={blocking !== null}
+        onOpenChange={(o) => !o && setBlocking(null)}
+        title={`Block ${blocking?.company ?? ""}?`}
+        description="They can't send or change a bid on any project. Bids they already sent stay, so you can still compare them."
+        confirmLabel="Block vendor"
+        danger
+        onConfirm={() => blocking && blockVendor(user, blocking, byId[blocking.uid])}
+      />
+    </Stack>
+  )
+}
+
+/** Board members: who can see projects, bids, members and board settings. */
+function Board({ user }: { user: User }) {
+  const phone = usePhone()
+  const { board, error } = useBoardMembers()
+  const [email, setEmail] = useState("")
+  const [name, setName] = useState("")
+  const [removing, setRemoving] = useState<string | null>(null)
+  const me = emailKey(user.email ?? "")
+
+  if (error) return <InlineNotification kind="error" title="Can't load the board." subtitle="Check your connection and reload the page." />
+  if (!board) return <InlineLoading description="Loading the board" />
+
+  const valid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
+  const already = board.some((b) => b.email === emailKey(email))
+
+  return (
+    <Stack gap="lg">
+      <ContainedList label="Board members">
+        {board.map((b) => (
+          <ContainedListItem
+            key={b.email}
+            icon={UserAdmin}
+            subtitle={[b.name && b.email, b.addedBy ? `Added by ${b.addedBy} ${day(b.addedAt)}` : "Added in the Firebase Console"].filter(Boolean).join(" · ")}
+            action={b.email === me ? <Text tone="muted">You</Text> : <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(b.email)}>Remove</Button>}
+          >
+            {b.name || b.email}
+          </ContainedListItem>
+        ))}
+      </ContainedList>
+      <Stack gap="md">
+        <Heading level={2}>Add a board member</Heading>
+        <form
+          className="flex flex-col gap-2 sm:flex-row sm:items-end"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!valid || already) return
+            await addBoardMember(user, email, name.trim())
+            toast({ kind: "success", title: `${name.trim() || emailKey(email)} added to the board` })
+            setEmail("")
+            setName("")
+          }}
+        >
+          <TextInput className="w-full sm:flex-1" label="Name" optional maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+          <TextInput
+            className="w-full sm:flex-1"
+            label="Email"
+            type="email"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <Button type="submit" variant="secondary" size={phone ? "xl" : "md"} fullWidth={phone} disabled={!valid || already}>Add board member</Button>
+        </form>
+        {already && <Text tone="muted">{emailKey(email)} is already on the board.</Text>}
+        <Text tone="muted">They log in with this email. Board members see projects, bids, members and board settings, and record paper proxies. You can't remove yourself, so the board always has someone who can add members.</Text>
+      </Stack>
+      <ConfirmModal
+        open={removing !== null}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title="Remove from the board?"
+        description={`${removing} loses access to projects, bids, members and board settings right away.`}
+        confirmLabel="Remove board member"
+        danger
+        onConfirm={() => removing && removeBoardMember(removing)}
+      />
+    </Stack>
+  )
+}

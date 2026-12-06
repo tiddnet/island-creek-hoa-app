@@ -1,0 +1,143 @@
+import { useEffect, useState } from "react"
+import {
+  collection, collectionGroup, doc, onSnapshot, setDoc, updateDoc, deleteDoc, serverTimestamp, type Timestamp,
+} from "firebase/firestore"
+import type { User } from "firebase/auth"
+import { db } from "@/lib/firebase"
+import { emailKey } from "@/lib/projects"
+
+/**
+ * Members: who can do what, managed by the board on the Members page (see firestore.rules).
+ *
+ * - members/{uid}: one per login. An owner asks to be linked to their lot (`lotsClaimed`); the board
+ *   approves and links the lot(s) (`lots`), or declines. A vendor the board blocks gets one too.
+ *   Linking replaces "Confirm owner" on every electronic proxy: a linked owner's proxy is filed with
+ *   the Secretary as it's signed.
+ * - boardMembers/{email}: the board. The first one is added in the Firebase Console.
+ * - lotStanding/{address}: assessments more than 30 days past due, so the lot can't vote (bylaws 3.1.6).
+ *
+ * One vote per lot (bylaws 3.1.1): several logins can be linked to one lot (co-owners), but the lot
+ * still has one proxy and one vote, and co-owners name one voter (Declaration, Article 5, Section 2).
+ */
+export type MemberStatus = "approved" | "declined" | "blocked"
+export type Member = {
+  id: string
+  email: string
+  name: string
+  note?: string
+  lotsClaimed?: string[]
+  requestedAt?: Timestamp
+  kind?: "vendor"
+  status?: MemberStatus
+  lots?: string[]
+  decidedBy?: string
+  decidedAt?: Timestamp
+}
+export type BoardMember = { email: string; name?: string; addedBy?: string; addedAt?: Timestamp }
+export type Standing = { pastDue: boolean; updatedBy?: string; updatedAt?: Timestamp }
+export type Vendor = { uid: string; email: string; company: string; contactName: string; phone?: string; insured: boolean; projects: string[] }
+
+function useLive<T>(subscribe: ((set: (v: T) => void, fail: () => void) => () => void) | null, deps: unknown[]) {
+  const [value, setValue] = useState<T | undefined>(undefined)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    setValue(undefined)
+    setError(false)
+    if (!subscribe) return
+    return subscribe((v) => { setValue(v); setError(false) }, () => setError(true))
+  }, deps)
+  return { value, error }
+}
+
+/** The logged-in person's own record: null if they haven't asked yet, undefined while loading. */
+export function useMyMember(user: User | null | undefined) {
+  const uid = user?.uid
+  const { value, error } = useLive<Member | null>(
+    uid ? (set, fail) => onSnapshot(doc(db, "members", uid), (s) => set(s.exists() ? ({ ...(s.data() as Omit<Member, "id">), id: s.id }) : null), fail) : null,
+    [uid],
+  )
+  return { member: user === null ? null : value, error }
+}
+
+/** An owner asks to be linked to their lot(s). */
+export const requestAccess = (user: User, name: string, lotsClaimed: string[], note: string) =>
+  setDoc(doc(db, "members", user.uid), { email: user.email, name, note, lotsClaimed, requestedAt: serverTimestamp() })
+
+export const updateRequest = (uid: string, name: string, lotsClaimed: string[], note: string) =>
+  updateDoc(doc(db, "members", uid), { name, note, lotsClaimed })
+
+/** Board only. */
+export function useMembers() {
+  const { value, error } = useLive<Member[]>(
+    (set, fail) => onSnapshot(collection(db, "members"), (s) => set(s.docs.map((d) => ({ ...(d.data({ serverTimestamps: "estimate" }) as Omit<Member, "id">), id: d.id }))), fail),
+    [],
+  )
+  return { members: value, error }
+}
+
+const decision = (by: User, status: MemberStatus, lots: string[]) => ({ status, lots, decidedBy: by.email, decidedAt: serverTimestamp() })
+
+/** Approve as the owner of these lots, or change which lots a member is linked to. */
+export const linkLots = (by: User, uid: string, lots: string[]) => updateDoc(doc(db, "members", uid), decision(by, "approved", lots))
+export const decline = (by: User, uid: string) => updateDoc(doc(db, "members", uid), decision(by, "declined", []))
+
+/** Blocks a vendor from sending or changing bids. Works whether or not they have a member record. */
+export const blockVendor = (by: User, v: Vendor, existing: Member | undefined) =>
+  existing
+    ? updateDoc(doc(db, "members", v.uid), decision(by, "blocked", []))
+    : setDoc(doc(db, "members", v.uid), { email: v.email, name: v.company, kind: "vendor", ...decision(by, "blocked", []) })
+/** Unblocking a vendor removes the record the block made; a member who asked for access goes back to pending review. */
+export const unblock = (m: Member) => (m.kind === "vendor" ? deleteDoc(doc(db, "members", m.id)) : updateDoc(doc(db, "members", m.id), { status: "declined" }))
+
+/** Board only. */
+export function useBoardMembers() {
+  const { value, error } = useLive<BoardMember[]>(
+    (set, fail) => onSnapshot(collection(db, "boardMembers"), (s) => set(s.docs.map((d) => ({ ...(d.data({ serverTimestamps: "estimate" }) as Omit<BoardMember, "email">), email: d.id })).sort((a, b) => a.email.localeCompare(b.email))), fail),
+    [],
+  )
+  return { board: value, error }
+}
+
+export const addBoardMember = (by: User, email: string, name: string) =>
+  setDoc(doc(db, "boardMembers", emailKey(email)), { name, addedBy: by.email, addedAt: serverTimestamp() })
+export const removeBoardMember = (email: string) => deleteDoc(doc(db, "boardMembers", email))
+
+/** Board: every lot's standing. Owners can read only their own lots'. */
+export function useStanding(enabled: boolean) {
+  const { value, error } = useLive<Record<string, Standing>>(
+    enabled ? (set, fail) => onSnapshot(collection(db, "lotStanding"), (s) => set(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as Standing]))), fail) : null,
+    [enabled],
+  )
+  return { standing: value, error }
+}
+
+export function useLotStanding(lot: string | undefined) {
+  const { value } = useLive<Standing | null>(
+    lot ? (set, fail) => onSnapshot(doc(db, "lotStanding", lot), (s) => set(s.exists() ? (s.data() as Standing) : null), fail) : null,
+    [lot],
+  )
+  return value
+}
+
+export const setPastDue = (by: User, lot: string, pastDue: boolean) =>
+  setDoc(doc(db, "lotStanding", lot), { pastDue, updatedBy: by.email, updatedAt: serverTimestamp() })
+
+/** Board only: every vendor who has sent a bid, from all projects' bids at once. */
+export function useVendors(titles: Record<string, string>) {
+  const { value, error } = useLive<Vendor[]>(
+    (set, fail) =>
+      onSnapshot(collectionGroup(db, "bids"), (s) => {
+        const byUid = new Map<string, Vendor>()
+        for (const d of s.docs) {
+          const b = d.data()
+          const projectId = d.ref.parent.parent?.id ?? ""
+          const v = byUid.get(d.id) ?? { uid: d.id, email: b.email, company: b.company, contactName: b.contactName, phone: b.phone, insured: !!b.insured, projects: [] as string[] }
+          v.projects.push(projectId)
+          byUid.set(d.id, v)
+        }
+        set([...byUid.values()].sort((a, b) => a.company.localeCompare(b.company)))
+      }, fail),
+    [],
+  )
+  return { vendors: value?.map((v) => ({ ...v, projects: v.projects.map((p) => titles[p] ?? p) })), error }
+}

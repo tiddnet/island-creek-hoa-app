@@ -15,8 +15,11 @@ import type { Vote } from "@/lib/meeting"
  *   order doesn't count.
  * - Revoked only by notice to the presiding officer (3.1.5, 47F-3-110(b)): `revoked`.
  * - One vote per lot (3.1.1): the document id is meeting + lot, so a lot has one proxy.
- * - Filed with the Secretary (3.1.5): an electronic proxy counts only once the Secretary confirms
- *   the signer owns the lot, because a login proves an email address, not ownership.
+ * - Filed with the Secretary (3.1.5): only an owner the board linked to the lot on the Members page
+ *   can sign one electronically (a login proves an email address, not ownership), so it's filed as
+ *   it's signed. Older ones count once the Secretary confirms the signer.
+ * - Owners more than 30 days behind on assessments can't vote (3.1.6): the rules refuse a proxy for
+ *   a lot the board marked past due.
  * - Electronic signing needs the owner's consent to do business electronically (G.S. 66-315)
  *   and counts only once bylaws 3.1.5 is amended (board setting `electronicProxies`).
  */
@@ -41,6 +44,8 @@ export type Proxy = {
   revoked?: { at: Timestamp; by: string }
   /** Electronic proxies: the Secretary has checked that the person who signed owns the lot. */
   confirmed?: { at: Timestamp; by: string }
+  /** Electronic proxies: signed by an owner the board linked to this lot on the Members page (checked by the rules). */
+  ownerLinked?: boolean
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
@@ -86,7 +91,7 @@ export const revokeProxy = (id: string, by: string) =>
  */
 export function proxyCounts(p: Proxy, calledToOrderMs: number | undefined, electronicOn: boolean) {
   if (p.revoked) return false
-  if (p.method === "electronic" && (!electronicOn || !p.confirmed)) return false
+  if (p.method === "electronic" && (!electronicOn || !(p.confirmed || p.ownerLinked))) return false
   if (calledToOrderMs !== undefined && p.signedAt.toMillis() > calledToOrderMs) return false
   return true
 }

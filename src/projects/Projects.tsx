@@ -38,7 +38,7 @@ export function Projects() {
       <EmptyState
         pictogram={Lock_01}
         title="Projects are for board members"
-        description={`${user.email} isn't on the board list. Ask the board president to add it.`}
+        description={`${user.email} isn't on the board list. Ask a board member to add you on the Members page.`}
         action={<Button variant="secondary" onClick={() => logOut()}>Log out</Button>}
       />
     )

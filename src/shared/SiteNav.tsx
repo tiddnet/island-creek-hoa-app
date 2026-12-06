@@ -9,6 +9,7 @@ const pages = [
   { id: "library", href: "library.html", label: "Library" },
   { id: "proxy", href: "proxy.html", label: "Proxies" },
   { id: "settings", href: "settings.html", label: "Board settings" },
+  { id: "members", href: "members.html", label: "Members" },
 ] as const
 
 /** The pages of the app. Navigation, so Links, not Buttons. */
