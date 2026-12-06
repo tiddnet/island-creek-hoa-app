@@ -46,7 +46,8 @@ function MembersBody({ user }: { user: User }) {
   const { lots, error: rosterError } = useRoster()
   const [tab, setTab] = useState(new URLSearchParams(location.search).get("tab") ?? "requests")
 
-  if (error || rosterError) return <InlineNotification kind="error" title="Can't load members." subtitle="Check your connection and reload the page. If it keeps happening, the updated Firestore rules may not be published yet." />
+  if (error === "denied") return <RulesNotPublished />
+  if (error || rosterError) return <InlineNotification kind="error" title="Can't load members." subtitle="Check your connection and reload the page." />
   if (!members || !lots) return <InlineLoading description="Loading members" />
 
   const pending = members.filter((m) => !m.status && !m.kind)
@@ -74,6 +75,20 @@ function MembersBody({ user }: { user: User }) {
         <TabsContent value="board"><Board user={user} /></TabsContent>
       </Stack>
     </Tabs>
+  )
+}
+
+/**
+ * You're logged in and on the board (BoardGate checked), yet the rules refused the read: the live rules predate
+ * the Members page. Says exactly what to do, since only someone with Firebase Console access can fix it.
+ */
+function RulesNotPublished() {
+  return (
+    <InlineNotification
+      kind="warning"
+      title="The Firestore rules need updating."
+      subtitle="You're logged in as a board member, but the rules published in Firebase are older than this page. In the Firebase Console, open Firestore Database, then Rules, paste in the latest firestore.rules from the repository, and select Publish. Then reload this page."
+    />
   )
 }
 
@@ -218,6 +233,7 @@ function Owners({ user, members, lots }: { user: User; members: Member[]; lots: 
 /** Every lot, who's linked to it, and whether its assessments are over 30 days past due (bylaws 3.1.6). */
 function Lots({ user, members, lots }: { user: User; members: Member[]; lots: Lot[] }) {
   const { standing, error } = useStanding(true)
+  if (error === "denied") return <RulesNotPublished />
   if (error) return <InlineNotification kind="error" title="Can't load lot standing." subtitle="Check your connection and reload the page." />
   if (!standing) return <InlineLoading description="Loading lots" />
   const pastDue = lots.filter((l) => standing[l.address]?.pastDue).length
@@ -267,6 +283,7 @@ function Vendors({ user, members }: { user: User; members: Member[] }) {
   const [blocking, setBlocking] = useState<Vendor | null>(null)
   const byId = Object.fromEntries(members.map((m) => [m.id, m]))
 
+  if (error === "denied") return <RulesNotPublished />
   if (error) return <InlineNotification kind="error" title="Can't load vendors." subtitle="Check your connection and reload the page." />
   if (!vendors) return <InlineLoading description="Loading vendors" />
 
