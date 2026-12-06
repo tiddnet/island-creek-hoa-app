@@ -6,7 +6,6 @@ import { Button } from "@/components/vita/button"
 import { StatusIndicator } from "@/components/vita/status-indicator"
 import { TextInput, TextArea } from "@/components/vita/text-input"
 import { NumberInput } from "@/components/vita/number-input"
-import { Checkbox } from "@/components/vita/checkbox"
 import { Callout, InlineNotification } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
 import { EmptyState } from "@/components/vita/empty-state"
@@ -139,7 +138,7 @@ function YourBid({ user, request, open }: { user: User; request: BidRequest; ope
       {open ? (
         <BidForm user={user} bid={bid} />
       ) : bid ? (
-        <Text>{bid.company}: {money(bid.price)}, {bid.timeline}</Text>
+        <Text>{bid.company}: {money(bid.price)}{bid.timeline ? `, ${bid.timeline}` : ""}</Text>
       ) : (
         <Callout kind="info" title="Bidding has closed">The board is no longer taking bids for this project.</Callout>
       )}
@@ -159,7 +158,9 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
   const set = <K extends keyof BidFields>(k: K) => (v: BidFields[K]) => setF((x) => ({ ...x, [k]: v }))
 
   const urlOk = !f.quoteUrl.trim() || /^https:\/\/\S{1,500}$/.test(f.quoteUrl.trim())
-  const ready = f.company.trim() && f.contactName.trim() && f.timeline.trim() && price != null && price >= 0 && urlOk && !uploading
+  // The written quote is the bid. Besides who it's from, the form asks only for the total, so the board can compare.
+  const hasQuote = !!f.quoteFile || !!f.quoteUrl.trim()
+  const ready = f.company.trim() && f.contactName.trim() && price != null && price >= 0 && hasQuote && urlOk && !uploading
 
   return (
     <form
@@ -176,14 +177,9 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
           <TextInput label="Company" autoComplete="organization" maxLength={120} value={f.company} onChange={(e) => set("company")(e.target.value)} />
           <TextInput label="Contact name" autoComplete="name" maxLength={120} value={f.contactName} onChange={(e) => set("contactName")(e.target.value)} />
           <TextInput label="Phone" optional type="tel" autoComplete="tel" maxLength={40} value={f.phone} onChange={(e) => set("phone")(e.target.value)} />
-          <TextInput label="License number" optional maxLength={200} value={f.license} onChange={(e) => set("license")(e.target.value)} />
-          <NumberInput label="Price" unit="USD" min={0} step={100} value={price} onValueChange={setPrice} helperText="Total for the whole scope." />
-          <TextInput label="Timeline" maxLength={200} placeholder="Start in 2 weeks, 5 working days" value={f.timeline} onChange={(e) => set("timeline")(e.target.value)} />
+          <NumberInput label="Total price" unit="USD" min={0} step={100} value={price} onValueChange={setPrice} helperText="The total from your quote, for the whole scope." />
         </div>
-        <Checkbox label="We carry general liability insurance" checked={f.insured} onCheckedChange={(v) => set("insured")(v === true)} />
-        {f.insured && (
-          <TextInput label="Insurer and policy number" optional maxLength={300} value={f.insurance} onChange={(e) => set("insurance")(e.target.value)} />
-        )}
+        <Text tone="muted">Attach your written quote as a PDF or a link. The details go in the quote: what's included, timeline, license and insurance.</Text>
         {bridgeReady && (
           <QuotePdf
             user={user}
@@ -195,7 +191,6 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
         )}
         <TextInput
           label={bridgeReady ? "Or a link to your written quote" : "Link to your written quote"}
-          optional
           type="url"
           inputMode="url"
           maxLength={500}
@@ -206,7 +201,7 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
           invalid={!urlOk}
           invalidText="Enter a link that starts with https://"
         />
-        <TextArea label="Notes" optional rows={4} maxLength={2000} placeholder="What's included, warranty, materials" value={f.notes} onChange={(e) => set("notes")(e.target.value)} />
+        <TextArea label="Notes" optional rows={3} maxLength={2000} placeholder="Anything not in your quote" value={f.notes} onChange={(e) => set("notes")(e.target.value)} />
         {state === "failed" && (
           <InlineNotification kind="error" title="Your bid wasn't sent." subtitle="Bidding may have just closed, or the connection dropped. Reload the page and try again." />
         )}
@@ -261,7 +256,7 @@ function QuotePdf({ user, company, file, onChange, onBusy }: {
       variant="button"
       multiple={false}
       label="Written quote"
-      description={`Optional. One PDF, up to ${MAX_PDF_MB} MB. Only the HOA board can open it.`}
+      description={`One PDF, up to ${MAX_PDF_MB} MB. Only the HOA board can open it.`}
       accept=".pdf,application/pdf"
       maxSizeMb={MAX_PDF_MB}
       files={shown}

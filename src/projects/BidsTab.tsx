@@ -16,15 +16,17 @@ import { InlineNotification } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
 import { EmptyState } from "@/components/vita/empty-state"
 import { ConfirmModal, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction } from "@/components/vita/modal"
-import { Copy, Launch } from "@/components/vita/icons"
+import { NumberInput } from "@/components/vita/number-input"
+import { FileUploader, type UploadFile } from "@/components/vita/file-uploader"
+import { Add, Copy, Launch } from "@/components/vita/icons"
 import { Receipt } from "@/components/vita/pictograms"
 import {
-  useBidRequest, openBids, closeBids, updateBidRequest, closingTime, proposeAward, bidPageUrl, money,
-  type Project, type Bid, type BidRequest, type QuoteFile,
+  useBidRequest, openBids, closeBids, updateBidRequest, closingTime, proposeAward, bidPageUrl, money, recordBid, deleteRecordedBid,
+  type Project, type Bid, type BidRequest, type QuoteFile, type RecordedBidFields,
 } from "@/lib/projects"
 import { toIso, fromIso } from "@/lib/dates"
 import { auth } from "@/lib/auth"
-import { openLibraryFile } from "@/lib/bridge"
+import { openLibraryFile, uploadToLibrary, pdfProblem, bridgeReady, MAX_PDF_MB, BridgeError } from "@/lib/bridge"
 
 const longDate = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
 
@@ -42,7 +44,7 @@ export function BidsTab({ project, bids }: { project: Project; bids: Bid[] | und
       ) : (
         <BidPageSummary project={project} request={request} onEdit={() => setEditing(true)} />
       )}
-      {(request || (bids && bids.length > 0)) && <Comparison project={project} bids={bids} />}
+      <Comparison project={project} bids={bids} />
     </Stack>
   )
 }
@@ -68,8 +70,8 @@ function BidRequestForm({ project, request, onDone }: { project: Project; reques
       <Stack gap="sm">
         <Heading level={2}>{request ? "Edit the bid page" : "Ask vendors for bids"}</Heading>
         <Text tone="muted">
-          Vendors see only what you write here, never the budget or owner details. They log in with their email, then send a price,
-          timeline, license and insurance details, and a link to their written quote.
+          Vendors see only what you write here, never the budget or owner details. They log in with their email, then attach their
+          written quote and enter its total price.
         </Text>
       </Stack>
       <TextArea label="Scope of work" rows={6} maxLength={4000} value={scope} onChange={(e) => setScope(e.target.value)} placeholder="Replace 12 rotten deck boards and 2 pilings on the community dock. Haul away debris." />
@@ -103,7 +105,7 @@ function BidPageSummary({ project, request, onEdit }: { project: Project; reques
             <StatusIndicator kind="draft">Closed</StatusIndicator>
           )}
         </Inline>
-        <Text tone="muted">Send this link to vendors by email or text. Anyone with it can read the scope and send one bid.</Text>
+        <Text tone="muted">Send this link to vendors by email or text. They log in with their email to read the scope and send one bid.</Text>
         <Text className="break-all">{url}</Text>
         <ButtonSet>
           <Button
@@ -141,12 +143,11 @@ const columns = (awardedId?: string): DataTableColumn<Bid>[] => [
       <Inline gap="sm" wrap>
         <span className="whitespace-normal break-words">{b.company}</span>
         {b.id === awardedId && <Tag tone="success" size="sm">Awarded</Tag>}
+        {b.enteredBy && <Tag size="sm">Entered by the board</Tag>}
       </Inline>
     ),
   },
   { key: "price", header: "Price", align: "end", sortable: true, sortValue: (b) => b.price, cell: (b) => money(b.price) },
-  { key: "timeline", header: "Timeline", cell: (b) => <span className="block whitespace-normal break-words">{b.timeline || "—"}</span> },
-  { key: "insured", header: "Insured", sortable: true, sortValue: (b) => (b.insured ? 1 : 0), cell: (b) => (b.insured ? "Yes" : "No") },
   {
     key: "quote",
     header: "Quote",
@@ -164,13 +165,19 @@ const columns = (awardedId?: string): DataTableColumn<Bid>[] => [
     key: "received",
     header: "Received",
     sortable: true,
-    sortValue: (b) => b.submittedAt?.toMillis() ?? 0,
-    cell: (b) => (b.submittedAt ? b.submittedAt.toDate().toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—"),
+    sortValue: (b) => receivedDate(b)?.getTime() ?? 0,
+    cell: (b) => receivedDate(b)?.toLocaleDateString("en-US", { month: "short", day: "numeric" }) ?? "—",
   },
 ]
 
+/** A bid the board entered keeps the day it actually arrived; a vendor's bid, the day they sent it. */
+const receivedDate = (b: Bid) => (b.receivedOn ? fromIso(b.receivedOn) : b.submittedAt?.toDate())
+
 function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefined }) {
   const [awarding, setAwarding] = useState<Bid | null>(null)
+  // null: closed. "new": recording a new bid. A bid: changing one the board entered.
+  const [recording, setRecording] = useState<Bid | "new" | null>(null)
+  const [removing, setRemoving] = useState<Bid | null>(null)
 
   if (!bids) return <InlineLoading description="Loading bids" />
   const prices = bids.map((b) => b.price)
@@ -178,8 +185,13 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
 
   return (
     <Stack gap="md">
-      <Heading level={2}>Compare bids</Heading>
-      <Text tone="muted">Bids are sealed: vendors can't see each other's bids, and only board members can read them.</Text>
+      <Inline justify="between" wrap>
+        <Heading level={2}>Compare bids</Heading>
+        <Button variant="secondary" icon={Add} onClick={() => setRecording("new")}>Record a bid</Button>
+      </Inline>
+      <Text tone="muted">
+        Bids are sealed: vendors can't see each other's bids, and only board members can read them. Got a bid by email or on paper? Record it here so it's compared with the rest.
+      </Text>
       {bids.length > 0 && (
         <KpiGroup>
           <Kpi label="Bids received" value={bids.length} />
@@ -191,7 +203,7 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
         label="Bids"
         columns={columns(project.awarded?.bidId)}
         rows={bids}
-        emptyState={<EmptyState size="sm" pictogram={Receipt} title="No bids yet" description="Bids appear here as vendors send them." />}
+        emptyState={<EmptyState size="sm" pictogram={Receipt} title="No bids yet" description="Bids appear here as vendors send them. Record one that came by email or on paper." />}
         renderExpanded={(b) => (
           <StructuredList
             condensed
@@ -200,23 +212,144 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
             columns={["Detail", "Value"]}
             rows={[
               { id: "contact", cells: ["Contact", b.contactName] },
-              { id: "email", cells: ["Email", <Link key="e" href={`mailto:${b.email}`}>{b.email}</Link>] },
+              { id: "email", cells: ["Email", b.email ? <Link key="e" href={`mailto:${b.email}`}>{b.email}</Link> : "—"] },
               { id: "phone", cells: ["Phone", b.phone || "—"] },
-              { id: "license", cells: ["License", b.license || "—"] },
-              { id: "insurance", cells: ["Insurance", b.insurance || (b.insured ? "Insured" : "Not insured")] },
+              // Older bids asked for these on the form; newer ones keep them in the written quote.
+              ...(b.timeline ? [{ id: "timeline", cells: ["Timeline", b.timeline] }] : []),
+              ...(b.license ? [{ id: "license", cells: ["License", b.license] }] : []),
+              ...(b.insurance || b.insured ? [{ id: "insurance", cells: ["Insurance", b.insurance || "Insured"] }] : []),
               { id: "notes", cells: ["Notes", <span key="n" className="whitespace-pre-wrap">{b.notes || "—"}</span>] },
+              ...(b.enteredBy ? [{ id: "entered", cells: ["Entered by", b.enteredBy] }] : []),
               ...(b.updatedAt ? [{ id: "updated", cells: ["Last changed", b.updatedAt.toDate().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })] }] : []),
             ]}
           />
         )}
-        rowActions={(b) =>
-          b.id === project.awarded?.bidId ? null : (
-            <Button size="sm" variant="ghost" onClick={() => setAwarding(b)}>Propose award</Button>
+        rowActions={(b) => {
+          const award = b.id === project.awarded?.bidId ? null : <Button size="sm" variant="ghost" onClick={() => setAwarding(b)}>Propose award</Button>
+          if (!b.enteredBy) return award
+          return (
+            <ButtonSet>
+              <Button size="sm" variant="ghost" onClick={() => setRecording(b)}>Edit</Button>
+              {b.id !== project.awarded?.bidId && <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(b)}>Remove</Button>}
+              {award}
+            </ButtonSet>
           )
-        }
+        }}
       />
       <ProposeAward project={project} bid={awarding} onClose={() => setAwarding(null)} />
+      <RecordBid
+        key={recording === "new" ? "new" : recording?.id ?? "closed"}
+        project={project}
+        bid={recording === "new" ? null : recording}
+        open={recording !== null}
+        onClose={() => setRecording(null)}
+      />
+      <ConfirmModal
+        open={removing !== null}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={removing ? `Remove ${removing.company}'s bid?` : "Remove bid?"}
+        description="It leaves the comparison. A quote PDF stays in the Library."
+        confirmLabel="Remove bid"
+        danger
+        onConfirm={() => removing && deleteRecordedBid(project.id, removing.id)}
+      />
     </Stack>
+  )
+}
+
+const noBid: RecordedBidFields = {
+  company: "", contactName: "", email: "", phone: "", license: "", insured: false, insurance: "", price: 0, timeline: "",
+  quoteUrl: "", quoteFile: null, notes: "", receivedOn: "",
+}
+
+/** A bid that came by email or on paper, entered by a board member so it sits in the comparison with the rest. */
+function RecordBid({ project, bid, open, onClose }: { project: Project; bid: Bid | null; open: boolean; onClose: () => void }) {
+  const [f, setF] = useState<RecordedBidFields>(() => (bid ? { ...noBid, ...Object.fromEntries(Object.keys(noBid).map((k) => [k, bid[k as keyof Bid] ?? noBid[k as keyof RecordedBidFields]])) } as RecordedBidFields : noBid))
+  const [price, setPrice] = useState<number | null>(bid ? bid.price : null)
+  const [received, setReceived] = useState<Date | undefined>(bid?.receivedOn ? fromIso(bid.receivedOn) : undefined)
+  const [upload, setUpload] = useState<UploadFile | null>(null)
+  const set = <K extends keyof RecordedBidFields>(k: K) => (v: RecordedBidFields[K]) => setF((x) => ({ ...x, [k]: v }))
+  const user = auth.currentUser
+  const today = new Date()
+
+  const urlOk = !f.quoteUrl.trim() || /^https:\/\/\S{1,500}$/.test(f.quoteUrl.trim())
+  const ready = !!user && f.company.trim() && f.contactName.trim() && price != null && price >= 0 && urlOk && upload?.status !== "uploading"
+
+  const addPdf = (picked: File[]) => {
+    const pdf = picked[0]
+    if (!pdf || !user) return
+    const problem = pdfProblem(pdf)
+    if (problem) return setUpload({ id: "pdf", name: pdf.name, status: "error", error: problem })
+    setUpload({ id: "pdf", name: pdf.name, status: "uploading" })
+    uploadToLibrary("quotes", pdf, user).then(
+      (r) => { setUpload(null); set("quoteFile")(r) },
+      (e) => setUpload({ id: "pdf", name: pdf.name, status: "error", error: e instanceof BridgeError && e.code !== "failed" ? e.message : "The upload didn't finish. Check your connection and try again." }),
+    )
+  }
+
+  const save = async () => {
+    const clean = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])) as RecordedBidFields
+    await recordBid(project.id, user!, { ...clean, price: price!, receivedOn: received ? toIso(received) : "" }, bid?.id)
+    onClose()
+  }
+
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && onClose()}>
+      <ModalContent size="lg">
+        <ModalHeader
+          title={bid ? `Edit ${bid.company}'s bid` : "Record a bid"}
+          description="For a bid that came by email, by phone or on paper. It's marked as entered by the board."
+        />
+        <ModalBody scroll>
+          <Stack gap="md">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextInput label="Company" maxLength={120} value={f.company} onChange={(e) => set("company")(e.target.value)} />
+              <TextInput label="Contact name" maxLength={120} value={f.contactName} onChange={(e) => set("contactName")(e.target.value)} />
+              <TextInput label="Email" optional type="email" maxLength={200} value={f.email} onChange={(e) => set("email")(e.target.value)} />
+              <TextInput label="Phone" optional type="tel" maxLength={40} value={f.phone} onChange={(e) => set("phone")(e.target.value)} />
+              <NumberInput label="Total price" unit="USD" min={0} step={100} value={price} onValueChange={setPrice} helperText="The total from the quote." />
+              <DatePicker label="Received" optional value={received} onValueChange={setReceived} maxDate={today} />
+            </div>
+            {bridgeReady && (
+              f.quoteFile ? (
+                <Inline gap="sm" wrap>
+                  <Text>Written quote: {f.quoteFile.name}</Text>
+                  <Button size="sm" variant="ghost" onClick={() => set("quoteFile")(null)}>Replace</Button>
+                </Inline>
+              ) : (
+                <FileUploader
+                  variant="button"
+                  multiple={false}
+                  label="Written quote"
+                  description={`PDF only, up to ${MAX_PDF_MB} MB. Saved in Library, Vendor quotes.`}
+                  accept=".pdf,application/pdf"
+                  maxSizeMb={MAX_PDF_MB}
+                  files={upload ? [upload] : []}
+                  onFilesAdded={addPdf}
+                  onRemove={() => setUpload(null)}
+                />
+              )
+            )}
+            <TextInput
+              label={bridgeReady ? "Or a link to the written quote" : "Link to the written quote"}
+              optional
+              type="url"
+              inputMode="url"
+              maxLength={500}
+              placeholder="https://"
+              invalid={!urlOk}
+              invalidText="Use a full link that starts with https://"
+              value={f.quoteUrl}
+              onChange={(e) => set("quoteUrl")(e.target.value)}
+            />
+            <TextArea label="Notes" optional rows={3} maxLength={2000} placeholder="Anything not in the quote, such as a phone conversation" value={f.notes} onChange={(e) => set("notes")(e.target.value)} />
+          </Stack>
+        </ModalBody>
+        <ModalFooter>
+          <ModalAction disabled={!ready} onAction={save}>{bid ? "Save bid" : "Record bid"}</ModalAction>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
   )
 }
 

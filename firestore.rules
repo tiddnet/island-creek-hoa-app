@@ -180,14 +180,12 @@ service cloud.firestore {
         function blocked() {
           return exists(memberPath()) && get(memberPath()).data.get('status', '') == 'blocked';
         }
-        function validBid(d) {
-          return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
-                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'notes', 'submittedAt', 'updatedAt'])
-            && d.keys().hasAll(['company', 'contactName', 'email', 'price', 'timeline', 'insured', 'submittedAt'])
-            && str(d, 'company', 1, 120) && str(d, 'contactName', 1, 120) && str(d, 'timeline', 1, 200)
-            && d.email == request.auth.token.email
+        // The fields every bid shares, whoever enters it.
+        function bidFields(d) {
+          return str(d, 'company', 1, 120) && str(d, 'contactName', 1, 120)
+            && (!('timeline' in d) || str(d, 'timeline', 0, 200))
+            && (!('insured' in d) || d.insured is bool)
             && (d.price is int || d.price is float) && d.price >= 0 && d.price < 100000000
-            && d.insured is bool
             && (!('phone' in d) || str(d, 'phone', 0, 40))
             && (!('license' in d) || str(d, 'license', 0, 200))
             && (!('insurance' in d) || str(d, 'insurance', 0, 300))
@@ -198,15 +196,38 @@ service cloud.firestore {
                 || (d.quoteFile is map && d.quoteFile.keys().hasOnly(['id', 'name'])
                     && str(d.quoteFile, 'id', 1, 200) && str(d.quoteFile, 'name', 1, 200)));
         }
+        function validBid(d) {
+          return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
+                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'notes', 'submittedAt', 'updatedAt'])
+            && d.keys().hasAll(['company', 'contactName', 'email', 'price', 'submittedAt'])
+            && d.email == request.auth.token.email
+            && bidFields(d);
+        }
+        // A bid that came by email or on paper, entered by a board member. Its id starts with "board-", which a
+        // login id never does, and it records who entered it. Bidding needn't be open: it's entered after the fact.
+        function boardEntered() { return uid.matches('board-[A-Za-z0-9]{6,40}'); }
+        function validBoardBid(d) {
+          return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
+                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'notes', 'receivedOn',
+                                   'enteredBy', 'submittedAt', 'updatedAt'])
+            && d.keys().hasAll(['company', 'contactName', 'price', 'enteredBy', 'submittedAt'])
+            && d.enteredBy == request.auth.token.email
+            && (!('email' in d) || str(d, 'email', 0, 200))
+            && (!('receivedOn' in d) || d.receivedOn == '' || d.receivedOn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))
+            && bidFields(d);
+        }
         allow read: if isBoard() || (request.auth != null && request.auth.uid == uid);
-        allow create: if verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
-          && validBid(request.resource.data) && request.resource.data.submittedAt == request.time
-          && !('updatedAt' in request.resource.data);
-        allow update: if verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
-          && validBid(request.resource.data)
+        allow create: if ((verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
+                          && validBid(request.resource.data))
+                      || (isBoard() && boardEntered() && validBoardBid(request.resource.data)))
+          && request.resource.data.submittedAt == request.time && !('updatedAt' in request.resource.data);
+        allow update: if ((verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
+                           && validBid(request.resource.data))
+                          || (isBoard() && boardEntered() && validBoardBid(request.resource.data)))
           && request.resource.data.submittedAt == resource.data.submittedAt
           && request.resource.data.updatedAt == request.time;
-        allow delete: if false;
+        // Only a bid the board entered can be removed, by the board (a vendor's own bid is their record).
+        allow delete: if isBoard() && boardEntered();
       }
     }
     // The Members page lists vendors from every project's bids at once (a collection group query).
