@@ -37,14 +37,20 @@ export type BoardMember = { email: string; name?: string; addedBy?: string; adde
 export type Standing = { pastDue: boolean; updatedBy?: string; updatedAt?: Timestamp }
 export type Vendor = { uid: string; email: string; company: string; contactName: string; phone?: string; insured: boolean; projects: string[] }
 
-function useLive<T>(subscribe: ((set: (v: T) => void, fail: () => void) => () => void) | null, deps: unknown[]) {
+/**
+ * "denied" means the rules refused the read. For a board member that means the published Firestore rules are
+ * older than the app (members, lotStanding and the bids list are new in firestore.rules).
+ */
+export type LoadError = false | "denied" | "failed"
+
+function useLive<T>(subscribe: ((set: (v: T) => void, fail: (e?: { code?: string }) => void) => () => void) | null, deps: unknown[]) {
   const [value, setValue] = useState<T | undefined>(undefined)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<LoadError>(false)
   useEffect(() => {
     setValue(undefined)
     setError(false)
     if (!subscribe) return
-    return subscribe((v) => { setValue(v); setError(false) }, () => setError(true))
+    return subscribe((v) => { setValue(v); setError(false) }, (e) => setError(e?.code === "permission-denied" ? "denied" : "failed"))
   }, deps)
   return { value, error }
 }
