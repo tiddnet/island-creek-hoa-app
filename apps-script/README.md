@@ -5,8 +5,8 @@ or a paid Firebase plan. It runs **as the HOA account** and does three things:
 
 | Action | Who can call it | What it does |
 | --- | --- | --- |
-| `list` | Anyone for *Governing documents*; board members for *Minutes*, *Vendor quotes and proposals* and *Projects* | Lists the files in a library folder |
-| `download` | Board members | Returns a file's bytes (Google Docs as PDF), for board-only files |
+| `list` | Members (board members and owners the board approved) for *Governing documents*; board members for *Minutes*, *Vendor quotes and proposals* and *Projects* | Lists the files in a library folder |
+| `download` | Members for *Governing documents*; board members for everything else | Returns a file's bytes (Google Docs as PDF). No library file is shared by link |
 | `upload` | Board members | Adds a PDF to any library folder |
 | `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves the vendor's quote PDF in that project's folder under *Vendor quotes and proposals*, replacing their earlier one |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar, with all-day events for the notice deadlines (60, 30 and 10 days before) and an email reminder a week before each. Replaces the events from its last run |
@@ -17,8 +17,9 @@ The web app URL is public, so the script trusts nothing it is sent:
 
 1. Signed-in callers send their Firebase ID token. The script asks Google's Identity Toolkit
    (`accounts:lookup`) whether it is valid and whose it is. The email must be verified.
-2. For board-only actions it reads `boardMembers/{email}` from Firestore **using the caller's own token**,
-   so `firestore.rules` decides who is on the board, exactly as in the app. The script has no Firebase
+2. It reads `boardMembers/{email}` (and, for member actions, `members/{uid}`) from Firestore **using the
+   caller's own token**, so `firestore.rules` decides who is on the board and who is an approved owner,
+   exactly as in the app. The script has no Firebase
    credentials of its own and can't write to Firestore.
 3. It touches only files inside the library folder it created. Uploads must be PDFs (checked by their
    first bytes), at most 10 MB.
@@ -41,7 +42,7 @@ Do all of this signed in to the **HOA Google account**.
    Approve the permissions it asks for (Drive, Calendar, and connecting to external services). It creates an
    **Island Creek HOA** calendar, and
    **Island Creek HOA Library** in the HOA account's Drive with *Governing documents*, *Minutes*,
-   *Vendor quotes and proposals* and *Projects*, and makes *Governing documents* viewable by anyone with the link. The log shows the folder's link.
+   *Vendor quotes and proposals* and *Projects*, all private to the HOA account (it turns off any link sharing). The log shows the folder's link.
 4. **Deploy.** Deploy → New deployment → type Web app. Execute as: *Me*. Who has access: *Anyone*.
    Copy the web app URL (it ends in `/exec`).
 5. **Connect the site.** Paste the URL into `BRIDGE_URL` in `src/lib/bridge.ts` and merge. The
@@ -50,9 +51,16 @@ Do all of this signed in to the **HOA Google account**.
    carry the uploaded quote.
 7. **Share the calendar.** In Google Calendar (as the HOA account), open the Island Creek HOA calendar's
    settings → Share with specific people → add each board member (See all event details). To let owners
-   subscribe too, either add them the same way or tick "Make available to public".
+   subscribe too, add them the same way. Don't tick "Make available to public": the site is behind login,
+   and a public calendar would show the meeting place and agenda to anyone.
 8. **Add the governing documents.** Drop the bylaws, the Declaration (Book 2520 Page 104) and the
    Articles of Incorporation into *Governing documents*, either in Drive or from the Library page.
+
+## Moving to the login-only site (December 2026)
+
+Earlier versions shared *Governing documents* with anyone who had the link. After updating `Code.gs` as
+below, **run `setup` once**: it turns off link sharing on every library folder and file. Links people
+saved before then stop working; members open the files from the Library page instead.
 
 ## Changing the script later
 

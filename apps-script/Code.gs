@@ -4,7 +4,10 @@
  * Deployed as a web app that runs as the HOA account (see README.md). The web app URL is public, so
  * nothing here trusts what it is sent:
  *   - Signed-in callers send their Firebase ID token. Google's Identity Toolkit checks it, and
- *     boardMembers/{email} is read from Firestore WITH THAT TOKEN, so firestore.rules decide who is board.
+ *     boardMembers/{email} and members/{uid} are read from Firestore WITH THAT TOKEN, so firestore.rules
+ *     decide who is board and who is an approved member.
+ *   - Every library file is private to the HOA account. Nothing is shared by link: files reach the site
+ *     only through download(), for a member (governing documents) or a board member (everything else).
  *   - Only files inside the library folder this script created can be listed, downloaded or replaced.
  *   - Uploads are PDFs only, at most 10 MB, and a vendor can upload only while their project's bidding is open.
  *
@@ -22,12 +25,12 @@ const CALENDAR_NAME = 'Island Creek HOA'
 const TIME_ZONE = 'America/New_York'
 /** Notice rules (also in src/lib/notice.ts): bylaws 3.5 (10 to 60 days) and G.S. 55A-7-05 (30 days by email). */
 const NOTICE_DAYS = { opens: 60, email: 30, mail: 10 }
-/** The library's folders. Anyone can read "governing"; the rest are for board members. */
+/** The library's folders. Members (board and approved owners) read "governing"; the rest are for board members. */
 const FOLDERS = {
-  governing: { name: 'Governing documents', public: true },
-  minutes: { name: 'Minutes', public: false },
-  quotes: { name: 'Vendor quotes and proposals', public: false },
-  projects: { name: 'Projects', public: false },
+  governing: { name: 'Governing documents', members: true },
+  minutes: { name: 'Minutes', members: false },
+  quotes: { name: 'Vendor quotes and proposals', members: false },
+  projects: { name: 'Projects', members: false },
 }
 /** Folders with a subfolder per project, listed together and grouped by project. */
 const GROUPED = ['quotes', 'projects']
@@ -36,7 +39,8 @@ const GROUPED = ['quotes', 'projects']
 
 /**
  * Creates the library folder and its subfolders in the HOA account's Drive (or finds them if they
- * exist), remembers their ids, and makes "Governing documents" viewable by anyone with the link.
+ * exist) and remembers their ids. It also turns off link sharing on the whole library, including
+ * "Governing documents", which earlier versions shared with anyone who had the link.
  * Safe to run again: a folder it made before keeps its files and is renamed if its name here changed.
  * Run it from the Apps Script editor: select "setup" and press Run.
  */
@@ -49,8 +53,8 @@ function setup() {
     const f = known || findOrCreate(root, FOLDERS[key].name)
     if (f.getName() !== FOLDERS[key].name) f.setName(FOLDERS[key].name)
     props.setProperty('FOLDER_' + key, f.getId())
-    if (FOLDERS[key].public) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW)
   })
+  makePrivate(root, 0)
   const cal = calendar()
   props.setProperty('CALENDAR', cal.getId())
   Logger.log('Library ready: ' + root.getUrl())
@@ -66,6 +70,20 @@ function calendar() {
   const cal = named.length ? named[0] : CalendarApp.createCalendar(CALENDAR_NAME, { timeZone: TIME_ZONE })
   PropertiesService.getScriptProperties().setProperty('CALENDAR', cal.getId())
   return cal
+}
+
+/** Removes "anyone with the link" sharing from a folder, its files and its subfolders (three levels down). */
+function makePrivate(folder, depth) {
+  unshare(folder)
+  const files = folder.getFiles()
+  while (files.hasNext()) unshare(files.next())
+  if (depth >= 3) return
+  const subs = folder.getFolders()
+  while (subs.hasNext()) makePrivate(subs.next(), depth + 1)
+}
+
+function unshare(item) {
+  if (item.getSharingAccess() !== DriveApp.Access.PRIVATE) item.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE)
 }
 
 function findOrCreate(parent, name) {
@@ -156,11 +174,22 @@ function firestoreGet(path, idToken) {
 }
 
 /** firestore.rules let each person read only their own boardMembers entry, so this asks as them. */
+function isBoard(user) {
+  return firestoreGet('boardMembers/' + encodeURIComponent(user.email), user.idToken) !== null
+}
+
 function requireBoard(idToken) {
   const user = signedIn(idToken)
-  if (firestoreGet('boardMembers/' + encodeURIComponent(user.email), user.idToken) === null) {
-    fail('not-board', 'Only board members can do this')
-  }
+  if (!isBoard(user)) fail('not-board', 'Only board members can do this')
+  return user
+}
+
+/** A member: a board member, or an owner the board approved on the Members page (members/{uid}). */
+function requireMember(idToken) {
+  const user = signedIn(idToken)
+  if (isBoard(user)) return user
+  const m = firestoreGet('members/' + encodeURIComponent(user.uid), user.idToken)
+  if (!m || !m.status || m.status.stringValue !== 'approved') fail('not-member', 'Only Island Creek owners the board has confirmed can do this')
   return user
 }
 
@@ -170,20 +199,21 @@ function requireBoard(idToken) {
 function list(req) {
   const key = String(req.folder || '')
   const folder = folderFor(key)
-  if (!FOLDERS[key].public) requireBoard(req.idToken)
+  if (FOLDERS[key].members) requireMember(req.idToken)
+  else requireBoard(req.idToken)
   const out = []
-  collect(folder, '', out, FOLDERS[key].public)
+  collect(folder, '', out)
   if (GROUPED.indexOf(key) >= 0) {
     const subs = folder.getFolders()
     while (subs.hasNext()) {
       const sub = subs.next()
-      collect(sub, sub.getName(), out, false)
+      collect(sub, sub.getName(), out)
     }
   }
   return { files: out }
 }
 
-function collect(folder, group, out, isPublic) {
+function collect(folder, group, out) {
   const it = folder.getFiles()
   while (it.hasNext()) {
     const f = it.next()
@@ -195,8 +225,8 @@ function collect(folder, group, out, isPublic) {
       size: f.getSize(),
       updated: f.getLastUpdated().toISOString(),
       group: group,
-      // Public files open straight from Drive; board-only files come through download().
-      url: isPublic ? f.getUrl() : '',
+      // Files are never shared by link; they open through download().
+      url: '',
     })
   }
 }
@@ -227,10 +257,23 @@ function libraryFile(id) {
   return file
 }
 
-/** Board only: returns a file's bytes. Google Docs come back as PDF. */
+/** True if the file sits directly in one of the folders open to members. */
+function inMembersFolder(file) {
+  const parents = file.getParents()
+  while (parents.hasNext()) {
+    const id = parents.next().getId()
+    for (const key in FOLDERS) {
+      if (FOLDERS[key].members && PropertiesService.getScriptProperties().getProperty('FOLDER_' + key) === id) return true
+    }
+  }
+  return false
+}
+
+/** Returns a file's bytes: governing documents to members, everything else to board members. Google Docs come back as PDF. */
 function download(req) {
-  requireBoard(req.idToken)
+  const user = requireMember(req.idToken)
   const file = libraryFile(req.fileId)
+  if (!inMembersFolder(file) && !isBoard(user)) fail('not-board', 'Only board members can do this')
   const google = file.getMimeType().indexOf('application/vnd.google-apps') === 0
   const blob = google ? file.getAs('application/pdf') : file.getBlob()
   const name = google ? file.getName() + '.pdf' : file.getName()
@@ -272,7 +315,8 @@ function uploadBidQuote(req) {
   const user = signedIn(req.idToken)
   const projectId = String(req.projectId || '')
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(projectId)) fail('bad-request', 'Unknown project')
-  const page = firestoreGet('bidRequests/' + projectId, null)
+  // Bid pages are readable only when logged in, so this reads as the vendor.
+  const page = firestoreGet('bidRequests/' + projectId, user.idToken)
   if (!page) fail('not-found', 'This bid page no longer exists')
   const open = page.open && page.open.booleanValue === true
   const closes = page.closesAt && page.closesAt.timestampValue ? new Date(page.closesAt.timestampValue).getTime() : 0

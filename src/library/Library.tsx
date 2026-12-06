@@ -24,7 +24,7 @@ import {
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
 const fileSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 
-/** The HOA's files, kept in the HOA Google account's Drive. Bylaws are for everyone; the rest is for the board. */
+/** The HOA's files, kept in the HOA Google account's Drive. Governing documents are for members; the rest is for the board. */
 export function Library() {
   const user = useUser()
   const board = useIsBoard(user)
@@ -93,7 +93,7 @@ const folderLabel: Record<FolderKey, string> = {
 }
 
 const emptyCopy: Record<FolderKey, { title: string; description: string }> = {
-  governing: { title: "No governing documents yet", description: "Add the bylaws, the Declaration and the Articles of Incorporation as PDFs so every owner can read them." },
+  governing: { title: "No governing documents yet", description: "Add the bylaws, the Declaration and the Articles of Incorporation as PDFs so every confirmed owner can read them." },
   minutes: { title: "No minutes yet", description: "Add approved minutes as PDFs. Only board members can see this folder." },
   quotes: { title: "No vendor quotes yet", description: "Quotes vendors upload on a bid page appear here, in a folder for each project. Add proposals that came by email or mail as PDFs." },
   projects: { title: "No project files yet", description: "Add contracts, plans and other project paperwork as PDFs. Only board members can see this folder." },
@@ -156,9 +156,6 @@ function FolderView({ folder, user, board }: { folder: FolderKey; user: User | n
         rows={files}
         emptyState={<EmptyState size="sm" pictogram={Folder} title={emptyCopy[folder].title} description={emptyCopy[folder].description} />}
       />
-      {folder === "governing" && !user && (
-        <Text variant="footnote" tone="muted">Board members: log in on the Minutes tab to see minutes and project files.</Text>
-      )}
     </Stack>
   )
 }
@@ -176,7 +173,7 @@ function AddPdf({ folder, user, onAdded }: { folder: FolderKey; user: User; onAd
       uploadToLibrary(folder, file, user).then(
         (r) => {
           setUploads((u) => u.filter((x) => x.id !== id))
-          toast({ kind: "success", title: `${r.name} added`, subtitle: folder === "governing" ? "Anyone with the site link can read it." : "Only board members can see it." })
+          toast({ kind: "success", title: `${r.name} added`, subtitle: folder === "governing" ? "Owners the board has confirmed can read it." : "Only board members can see it." })
           onAdded()
         },
         (e) => update(id, { status: "error", error: e instanceof BridgeError && e.code !== "failed" ? e.message : "The upload didn't finish. Check your connection and try again." }),
@@ -188,7 +185,7 @@ function AddPdf({ folder, user, onAdded }: { folder: FolderKey; user: User; onAd
     <FileUploader
       variant="button"
       label="Add a PDF"
-      description={`PDF only, up to ${MAX_PDF_MB} MB.${folder === "governing" ? " Anyone with the site link can read files in this folder." : ""}`}
+      description={`PDF only, up to ${MAX_PDF_MB} MB.${folder === "governing" ? " Owners the board has confirmed can read files in this folder." : ""}`}
       accept=".pdf,application/pdf"
       maxSizeMb={MAX_PDF_MB}
       files={uploads}

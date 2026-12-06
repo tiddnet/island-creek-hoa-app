@@ -1,0 +1,108 @@
+import { createContext, useContext } from "react"
+import type { User } from "firebase/auth"
+import { PageHeader } from "@/components/vita/page-header"
+import { Container, Stack, Inline } from "@/components/vita/layout"
+import { Text } from "@/components/vita/text"
+import { Button } from "@/components/vita/button"
+import { Link } from "@/components/vita/link"
+import { EmptyState } from "@/components/vita/empty-state"
+import { InlineNotification } from "@/components/vita/notification"
+import { InlineLoading } from "@/components/vita/loading"
+import { Lock_01 } from "@/components/vita/pictograms"
+import { EmailLogin } from "@/shared/EmailLogin"
+import { AskToLink } from "@/shared/AskToLink"
+import { useUser, logOut } from "@/lib/auth"
+import { useIsBoard } from "@/lib/projects"
+import { useMyMember } from "@/lib/members"
+
+const base = import.meta.env.BASE_URL
+
+/** Who is looking at a member page. Only set inside SiteGate, once they're let in. */
+export type Access = { user: User; board: boolean }
+const AccessContext = createContext<Access | null>(null)
+export const useAccess = () => useContext(AccessContext)
+
+/**
+ * Every page except the home page and bid pages is for members: board members, and owners the board has
+ * confirmed on the Members page. This shows the login, or the ask to be confirmed, until then.
+ * firestore.rules (isMember) and the bridge enforce the same thing; this only explains it.
+ */
+export function SiteGate({ children }: { children: React.ReactNode }) {
+  const user = useUser()
+  const board = useIsBoard(user)
+  const { member, error } = useMyMember(user)
+
+  if (user === undefined || (user && (board === undefined || (!board && member === undefined && !error)))) {
+    return <Outside><InlineLoading description="Checking login" /></Outside>
+  }
+  if (!user) {
+    return (
+      <Outside>
+        <Stack gap="lg">
+          <EmailLogin
+            title="Log in to Island Creek HOA"
+            intro="This site is for Island Creek owners and the board. Enter your email and we'll send you a login link. There's no password."
+          />
+          <Text variant="footnote" tone="muted">
+            Vendors: open the bid link the board sent you. <Link href={base}>About Island Creek HOA</Link>
+          </Text>
+        </Stack>
+      </Outside>
+    )
+  }
+  if (board || member?.status === "approved") {
+    return <AccessContext.Provider value={{ user, board: !!board }}>{children}</AccessContext.Provider>
+  }
+
+  const loggedInAs = (
+    <Inline justify="between" wrap>
+      <Text tone="muted">Logged in as {user.email}</Text>
+      <Button variant="ghost" size="sm" onClick={() => logOut()}>Log out</Button>
+    </Inline>
+  )
+  if (error) {
+    return (
+      <Outside>
+        <Stack gap="lg">
+          {loggedInAs}
+          <InlineNotification kind="error" title="Can't check your access." subtitle="Check your connection and reload the page." />
+        </Stack>
+      </Outside>
+    )
+  }
+  if (member?.status === "declined" || member?.status === "blocked") {
+    return (
+      <Outside>
+        <EmptyState
+          pictogram={Lock_01}
+          title="The board couldn't confirm you own a lot"
+          description={`${user.email} can't open owner pages. Ask the Secretary to check your details.`}
+          action={<Button variant="secondary" onClick={() => logOut()}>Log out</Button>}
+        />
+      </Outside>
+    )
+  }
+  return (
+    <Outside>
+      <Stack gap="lg" className="max-w-2xl">
+        {loggedInAs}
+        <AskToLink
+          key={member?.id ?? "new"}
+          user={user}
+          member={member ?? null}
+          intro="Before you can see the directory, the roll call and the HOA's documents, a board member confirms that you own a lot in Island Creek. You only do this once."
+        />
+      </Stack>
+    </Outside>
+  )
+}
+
+/** The frame around the login and the ask: the site's name and a way back to the home page, nothing else. */
+function Outside({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <PageHeader title="Island Creek HOA" actions={<Link className="py-3" href={base}>Home</Link>} />
+      <Container className="py-5">{children}</Container>
+    </>
+  )
+}

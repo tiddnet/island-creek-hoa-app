@@ -18,10 +18,11 @@ two-repo split exists, and the planned auth approach.
 ## Layout
 
 ```
-index.html          Directory page entry (mounts src/directory).
+index.html          Public home page, the only page without login (mounts src/landing).
+directory.html      Directory page entry (mounts src/directory).
 roll-call.html      Roll-call page entry (mounts src/roll-call).
 projects.html       Projects page entry (board only; mounts src/projects).
-bid.html            Public vendor bid page, opened from a link (mounts src/bid).
+bid.html            Vendor bid page, opened from a link; vendors log in by email (mounts src/bid).
 src/directory/      Read-only owner/house directory.
 src/projects/       Projects: list, details, history, bid comparison, award, linked motions.
 src/bid/            What a vendor sees: scope, deadline, login by email link, their sealed bid.
@@ -29,7 +30,8 @@ src/lib/projects.ts Projects, bid pages and bids in Firestore.
 src/roll-call/      Live, shared meeting attendance, quorum, motions, notes.
 src/lib/firebase.ts Firebase project config + client (safe to commit -- see below).
 src/lib/meeting.ts  Firestore reads/writes and live listener hooks.
-src/shared/         Small pieces shared by both pages (site navigation).
+src/shared/         Pieces shared by the pages: site navigation, SiteGate (login + member check
+                    around every member page), the login form, the ask to be confirmed.
 src/components/vita, src/styles/vita   Vita design system (generated; do not edit,
                     run `npm run vita:update`). Product files live in vita/.
 .github/workflows/deploy.yml   Build, audit, deploy to GitHub Pages.
@@ -70,14 +72,15 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
   a link to their written quote. Only board members and that vendor can read it;
   the vendor can change it only while bidding is open and before the deadline,
   checked against the server clock in `firestore.rules`.
-- **`bidRequests/{id}`** — the public half of a project out for bids: title,
+- **`bidRequests/{id}`** — the vendor-facing half of a project out for bids: title,
   scope, location, contact note, `closesAt`, `open`. No budget, no owner data.
+  Readable by anyone logged in (vendors log in on the bid page).
 - **`boardMembers/{email}`** — the board. The document id is the board member's
   email in lowercase. The first one is added by hand in the Firebase Console; after
   that, board members add and remove each other on the Members page. Nobody can
   remove themselves, so the board is never left empty.
-- **`members/{uid}`** — one per login. An owner asks to be linked to their lot on the
-  Proxies page; the board confirms them and links the lot(s) on the Members page, or
+- **`members/{uid}`** — one per login. An owner asks to be linked to their lot the
+  first time they log in (or on the Proxies page); the board confirms them and links the lot(s) on the Members page, or
   declines. Only linked owners can sign a proxy online, so it counts as filed with the
   Secretary. A vendor the board blocks gets one too (`status: blocked`), which stops
   their bids.
@@ -90,17 +93,22 @@ file uploads need Cloud Storage, which needs the paid Blaze plan.
 
 ## Who can do what
 
-| | Anyone | Logged-in owner (linked to a lot) | Vendor | Board |
-|---|---|---|---|---|
-| Directory, roll call | ✓ | ✓ | ✓ | ✓ |
-| Sign a proxy online | | ✓ (own lot, not past due) | | |
-| Record a paper proxy, confirm or revoke any proxy | | revoke own | | ✓ |
-| Board settings, projects, all bids | | | own bid | ✓ |
-| Members page | | | | ✓ |
+Everything except the home page is behind login. GitHub Pages is static, so the pages
+themselves (HTML and JavaScript) can be downloaded by anyone; the data is what's
+protected, by `firestore.rules` and the Apps Script bridge.
 
-Logging in alone grants nothing: anyone can log in with an email link, then an owner
-asks the board to confirm them. Roster and meetings are still open to anyone with the
-URL (see `firestore.rules`).
+| | Logged out | Logged in, not confirmed | Vendor | Owner (confirmed by the board) | Board |
+|---|---|---|---|---|---|
+| Home page | ✓ | ✓ | ✓ | ✓ | ✓ |
+| A bid page they were sent, their own bid | | ✓ | ✓ | ✓ | ✓ |
+| Directory, roll call, proxies, governing documents | | | | ✓ | ✓ |
+| Sign a proxy online | | | | ✓ (own lot, not past due) | |
+| Record a paper proxy, confirm or revoke any proxy | | | | revoke own | ✓ |
+| Board settings, projects, all bids, minutes, Members page | | | | | ✓ |
+
+Logging in alone grants nothing: anyone can log in with an email link. An owner then
+asks the board to confirm them (name and lot address), and a board member links their
+lot on the Members page. Vendors are never confirmed, so they only ever see bid pages.
 
 ## One-time setup for projects and bids
 
@@ -155,14 +163,10 @@ date you ran the script.
 This overwrites all 16 `roster` docs from that file. It does not touch
 `meetings`.
 
-## Current security posture (bootstrap phase)
-
-Both `roster` and `meetings` are currently world-read-write in
-`firestore.rules` — anyone with the site URL could read or edit the data.
-That's a deliberate, temporary tradeoff (see
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#current-security-posture-and-the-auth-plan)
-for the reasoning and the planned Firebase Auth rollout once this tool has
-more than one real user).
+No browser can write the roster, so the script logs in as you: it asks the
+gcloud CLI for a Google access token (run `gcloud auth login` once, with an
+account that is Owner or Editor of the Firebase project), or takes one with
+`--access-token`. Google credentials skip `firestore.rules`.
 
 ## Local development
 

@@ -23,10 +23,9 @@ import { useSettings, PROXY_AMENDMENT, type AgendaItem } from "@/lib/settings"
 import { useProxies, fileProxy, revokeProxy, confirmProxy, proxyCounts, holderLabel, ProxyExists, type HolderKind, type Proxy } from "@/lib/proxies"
 import { useUser, emailLoginLink, arrivedFromLoginLink, rememberedEmail, finishLogin, logOut } from "@/lib/auth"
 import { useIsBoard } from "@/lib/projects"
-import { useMyMember, useLotStanding, requestAccess, updateRequest, type Member } from "@/lib/members"
+import { useMyMember, useLotStanding } from "@/lib/members"
+import { AskToLink } from "@/shared/AskToLink"
 import { BoardGate } from "@/shared/BoardGate"
-import { MultiSelect } from "@/components/vita/dropdown"
-import { TextArea } from "@/components/vita/text-input"
 import { formatDay, fromIso, toIso } from "@/lib/dates"
 
 const base = import.meta.env.BASE_URL
@@ -457,58 +456,14 @@ function OwnerCheck({ user, lots, children }: { user: User; lots: Lot[]; childre
           subtitle="Ask the Secretary to check your details, or give the Secretary a signed paper proxy instead."
         />
       ) : (
-        <AskToLink key={member?.id ?? "new"} user={user} lots={lots} member={member} />
-      )}
-    </Stack>
-  )
-}
-
-function AskToLink({ user, lots, member }: { user: User; lots: Lot[]; member: Member | null }) {
-  const [name, setName] = useState(member?.name ?? "")
-  const [claimed, setClaimed] = useState<string[]>(member?.lotsClaimed ?? [])
-  const [note, setNote] = useState(member?.note ?? "")
-  const unchanged = !!member && name.trim() === member.name && note.trim() === (member.note ?? "") && claimed.join() === (member.lotsClaimed ?? []).join()
-  const ready = name.trim().length > 1 && claimed.length > 0 && claimed.length <= 4 && !unchanged
-
-  return (
-    <Stack gap="md">
-      {member ? (
-        <InlineNotification
-          kind="info"
-          title="Waiting for the board to confirm you."
-          subtitle="A board member checks that you own the lot, usually before the meeting. Once they do, you can sign your proxy here."
+        <AskToLink
+          key={member?.id ?? "new"}
+          user={user}
+          lots={lots}
+          member={member}
+          intro="Before you sign online, the board confirms that you own your lot. You only do this once."
         />
-      ) : (
-        <Text>Before you sign online, the board confirms that you own your lot. You only do this once.</Text>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <TextInput label="Your full name" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-        <MultiSelect
-          label="Your lot"
-          items={lots.map((l) => ({ value: l.address, label: l.address }))}
-          value={claimed}
-          onValueChange={setClaimed}
-        />
-      </div>
-      <TextArea
-        label="Anything the board should know"
-        optional
-        rows={2}
-        maxLength={500}
-        placeholder="I co-own this lot with my spouse"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-      />
-      <div>
-        <Button
-          variant={member ? "secondary" : "primary"}
-          disabled={!ready}
-          feedback={{ loading: "Sending", success: member ? "Updated" : "Sent", error: "Not sent" }}
-          onAction={() => (member ? updateRequest(member.id, name.trim(), claimed, note.trim()) : requestAccess(user, name.trim(), claimed, note.trim()))}
-        >
-          {member ? "Update request" : "Ask the board to confirm me"}
-        </Button>
-      </div>
     </Stack>
   )
 }
