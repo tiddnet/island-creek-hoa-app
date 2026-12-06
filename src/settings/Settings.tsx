@@ -14,6 +14,8 @@ import { ConfirmModal } from "@/components/vita/modal"
 import { usePhone } from "@/components/vita/hooks/use-media"
 import { Document } from "@/components/vita/icons"
 import { SiteNav } from "@/shared/SiteNav"
+import { SaveStatus } from "@/shared/SaveStatus"
+import { quorumFor, useRoster } from "@/lib/meeting"
 import { BoardGate } from "@/shared/BoardGate"
 import { Select, SelectOption } from "@/components/vita/select"
 import { StructuredList } from "@/components/vita/structured-list"
@@ -38,7 +40,12 @@ import type { User } from "firebase/auth"
 export function Settings() {
   return (
     <>
-      <PageHeader title="Board settings" actions={<SiteNav current="settings" />} />
+      <PageHeader
+        title="Board settings"
+        status={<SaveStatus />}
+        description="Changes save as soon as you make them."
+        actions={<SiteNav current="settings" />}
+      />
       <Container className="py-5">
         <BoardGate what="board settings">{(user) => <SettingsBody user={user} />}</BoardGate>
       </Container>
@@ -67,6 +74,7 @@ function SettingsBody({ user }: { user: User }) {
         <Stack gap="md">
           <Heading level={2}>Next owners' meeting</Heading>
           <Text tone="muted">Owners filing a directed proxy choose their vote on each agenda item. Post the agenda before the meeting notice goes out.</Text>
+          <MeetingSummary settings={settings} />
           <RadioGroup legend="Kind of meeting" value={kind} onValueChange={(v) => setMeetingKind(v as MeetingKind)}>
             {(Object.keys(meetingKindLabel) as MeetingKind[]).map((k) => (
               <RadioButton
@@ -204,6 +212,50 @@ function SettingsBody({ user }: { user: User }) {
         onConfirm={() => pendingDate && setNextMeeting(pendingDate)}
       />
     </>
+  )
+}
+
+/** The next meeting as it's saved, so the board can see at a glance what owners and the roll call will use. */
+function MeetingSummary({ settings }: { settings: BoardSettings }) {
+  const { lots } = useRoster()
+  const kind: MeetingKind = settings.meetingKind ?? "regular"
+  const reconvened = kind === "reconvened"
+  const missing = (label: string) => <Tag tone="warning" size="sm">{label}</Tag>
+  const notice = () => {
+    if (settings.noticeSentOn && settings.noticeMethod)
+      return `Sent ${formatDay(settings.noticeSentOn)}, ${noticeMethodLabel[settings.noticeMethod].toLowerCase()}`
+    if (reconvened) return "None recorded. Not needed if the date was announced before the first meeting adjourned."
+    if (!settings.nextMeeting) return missing("Set a date first")
+    const w = noticeWindow(settings.nextMeeting)
+    return `Not sent yet. Mail by ${formatDay(w.mailBy)}, email by ${formatDay(w.emailBy)}.`
+  }
+  const quorum = () => {
+    const share = reconvened ? "26%" : "51%"
+    return lots ? `${quorumFor(lots.length, reconvened)} of ${lots.length} lots (${share})` : `${share} of lots`
+  }
+  const calendar = !settings.calendar
+    ? "Not added"
+    : settings.calendar.key === calendarKey(settings)
+      ? "Up to date"
+      : "Out of date. Update it below."
+  const agenda = settings.agenda?.length ?? 0
+  return (
+    <StructuredList
+      condensed
+      flush
+      label="Next meeting as saved"
+      columns={["Next meeting", "As saved"]}
+      rows={[
+        { id: "kind", cells: ["Kind", meetingKindLabel[kind]] },
+        { id: "date", cells: ["Date", settings.nextMeeting ? formatDay(settings.nextMeeting) : missing("Not set")] },
+        { id: "time", cells: ["Start time", settings.meetingTime ? timeLabel(settings.meetingTime) : missing("Not set")] },
+        { id: "place", cells: ["Place", settings.meetingPlace || missing("Not set")] },
+        { id: "notice", cells: ["Notice", notice()] },
+        { id: "quorum", cells: ["Quorum", quorum()] },
+        { id: "agenda", cells: ["Agenda", agenda === 1 ? "1 item" : `${agenda} items`] },
+        ...(bridgeReady ? [{ id: "calendar", cells: ["HOA calendar", calendar] }] : []),
+      ]}
+    />
   )
 }
 
