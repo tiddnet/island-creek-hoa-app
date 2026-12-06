@@ -208,11 +208,14 @@ files) and vendors' quote PDFs, instead of Firebase Storage, which would need th
                                                             Bylaws and rules/  (anyone with link)
                                                             Minutes/           (board only)
                                                             Projects/<project>/ (board only, vendor quotes)
+                                                          HOA Calendar: "Island Creek HOA"
+                                                            next owners' meeting + notice deadlines
 ```
 
 The script is in [`apps-script/`](../apps-script/README.md), with its setup steps. The site finds it through
 `BRIDGE_URL` in `src/lib/bridge.ts`; while that is empty the Library page says it isn't connected and the bid
-page offers only quote links.
+page offers only quote links, and Board settings hides the calendar button. The notice deadlines themselves
+(src/lib/notice.ts) show on Board settings either way.
 
 ## What's missing / known limitations
 
