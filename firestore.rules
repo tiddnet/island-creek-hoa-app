@@ -25,6 +25,15 @@ service cloud.firestore {
       return verifiedEmail()
         && exists(/databases/$(database)/documents/boardMembers/$(request.auth.token.email.lower()));
     }
+    // The property manager (managers/{email}, added by the board on the Members page): staff, not an owner.
+    // Works with the board on projects, bids and lot standing; never votes, files proxies or changes board settings.
+    function isManager() {
+      return verifiedEmail()
+        && exists(/databases/$(database)/documents/managers/$(request.auth.token.email.lower()));
+    }
+    function isStaff() {
+      return isBoard() || isManager();
+    }
     function memberPath() {
       return /databases/$(database)/documents/members/$(request.auth.uid);
     }
@@ -41,8 +50,11 @@ service cloud.firestore {
     }
     // A member: a board member, or an owner the board approved on the Members page.
     function isMember() {
-      return isBoard() || (verifiedEmail() && exists(memberPath())
-        && get(memberPath()).data.get('status', '') == 'approved');
+      return isStaff() || isOwner();
+    }
+    function isOwner() {
+      return verifiedEmail() && exists(memberPath())
+        && get(memberPath()).data.get('status', '') == 'approved';
     }
     function str(d, k, min, max) {
       return d[k] is string && d[k].size() >= min && d[k].size() <= max;
@@ -53,10 +65,11 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if false;
     }
-    // The roll call: attendance, motions, votes and notes. Any member at the meeting can record on it
-    // from a logged-in device.
+    // The roll call: attendance, motions, votes and notes. Board members and confirmed owners record on it
+    // from a logged-in device. The property manager can follow it but not record (she doesn't vote).
     match /meetings/{date} {
-      allow read, write: if isMember();
+      allow read: if isMember();
+      allow write: if isBoard() || isOwner();
     }
 
     match /boardMembers/{email} {
@@ -68,6 +81,19 @@ service cloud.firestore {
         && request.resource.data.addedBy == request.auth.token.email
         && request.resource.data.addedAt == request.time;
       allow delete: if isBoard() && email != request.auth.token.email.lower();
+      allow update: if false;
+    }
+
+    // Property managers: same shape as boardMembers. Only the board adds or removes them.
+    match /managers/{email} {
+      allow get: if (verifiedEmail() && request.auth.token.email.lower() == email) || isStaff();
+      allow list: if isStaff();
+      allow create: if isBoard() && email == email.lower() && email.matches('[^@ ]+@[^@ ]+[.][^@ ]+')
+        && request.resource.data.keys().hasOnly(['name', 'addedBy', 'addedAt'])
+        && str(request.resource.data, 'name', 0, 120)
+        && request.resource.data.addedBy == request.auth.token.email
+        && request.resource.data.addedAt == request.time;
+      allow delete: if isBoard();
       allow update: if false;
     }
 
@@ -87,8 +113,8 @@ service cloud.firestore {
           && d.decidedBy == request.auth.token.email
           && d.decidedAt == request.time;
       }
-      allow get: if own() || isBoard();
-      allow list: if isBoard();
+      allow get: if own() || isStaff();
+      allow list: if isStaff();
       allow create: if (own() && verifiedEmail()
                         && request.resource.data.keys().hasOnly(['email', 'name', 'note', 'lotsClaimed', 'requestedAt'])
                         && request.resource.data.email == request.auth.token.email
@@ -110,9 +136,9 @@ service cloud.firestore {
     // Assessment standing per lot (document id = the lot's address). Board only, plus the lot's own
     // linked owners, so a neighbor's standing isn't public.
     match /lotStanding/{lot} {
-      allow get: if isBoard() || ownsLot(lot);
-      allow list: if isBoard();
-      allow create, update: if isBoard()
+      allow get: if isStaff() || ownsLot(lot);
+      allow list: if isStaff();
+      allow create, update: if isStaff()
         && request.resource.data.keys().hasOnly(['pastDue', 'updatedBy', 'updatedAt'])
         && request.resource.data.pastDue is bool
         && request.resource.data.updatedBy == request.auth.token.email
@@ -161,12 +187,12 @@ service cloud.firestore {
     // Readable by anyone logged in with a verified email (vendors log in on the bid page).
     match /bidRequests/{id} {
       allow read: if verifiedEmail();
-      allow write: if isBoard();
+      allow write: if isStaff();
     }
     // Projects hold budgets and sealed bids, so they're board-only until the members model lands
     // (then owners get read access to projects/{id}, never to bids).
     match /projects/{id} {
-      allow read, write: if isBoard();
+      allow read, write: if isStaff();
 
       // One bid per vendor per project: the bid's id is the vendor's login id. A vendor can read and
       // change only their own bid, only while bidding is open and before the deadline (checked
@@ -211,7 +237,7 @@ service cloud.firestore {
         // A board member updates a vendor's bid from an emailed revision: new total, new quote, notes. The vendor's
         // email stays, and the bid records who changed it.
         function boardUpdatesVendorBid(d) {
-          return isBoard() && !boardEntered() && vendorKeys(d) && bidFields(d)
+          return isStaff() && !boardEntered() && vendorKeys(d) && bidFields(d)
             && d.email == resource.data.email
             && d.updatedBy == request.auth.token.email;
         }
@@ -228,24 +254,24 @@ service cloud.firestore {
             && (!('receivedOn' in d) || d.receivedOn == '' || d.receivedOn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))
             && bidFields(d);
         }
-        allow read: if isBoard() || (request.auth != null && request.auth.uid == uid);
+        allow read: if isStaff() || (request.auth != null && request.auth.uid == uid);
         allow create: if ((verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
                           && validBid(request.resource.data))
-                      || (isBoard() && boardEntered() && validBoardBid(request.resource.data)))
+                      || (isStaff() && boardEntered() && validBoardBid(request.resource.data)))
           && request.resource.data.submittedAt == request.time && !('updatedAt' in request.resource.data);
         allow update: if ((verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
                            && validBid(request.resource.data))
-                          || (isBoard() && boardEntered() && validBoardBid(request.resource.data))
+                          || (isStaff() && boardEntered() && validBoardBid(request.resource.data))
                           || boardUpdatesVendorBid(request.resource.data))
           && request.resource.data.submittedAt == resource.data.submittedAt
           && request.resource.data.updatedAt == request.time;
         // Only a bid the board entered can be removed, by the board (a vendor's own bid is their record).
-        allow delete: if isBoard() && boardEntered();
+        allow delete: if isStaff() && boardEntered();
       }
     }
     // The Members page lists vendors from every project's bids at once (a collection group query).
     match /{path=**}/bids/{uid} {
-      allow read: if isBoard();
+      allow read: if isStaff();
     }
     match /{document=**} {
       allow read, write: if false;

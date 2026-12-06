@@ -19,23 +19,27 @@ import { User as UserIcon, UserAdmin, UserFollow, Enterprise, Home } from "@/com
 import { Group, Handshake, Collaboration } from "@/components/vita/pictograms"
 import { SiteNav } from "@/shared/SiteNav"
 import { BoardGate } from "@/shared/BoardGate"
+import { useAccess } from "@/shared/SiteGate"
 import { useRoster, type Lot } from "@/lib/meeting"
 import { useProjects, emailKey } from "@/lib/projects"
 import {
-  useMembers, useBoardMembers, useStanding, useVendors, linkLots, decline, blockVendor, unblock, addBoardMember, removeBoardMember, setPastDue,
-  type Member, type Vendor,
+  useMembers, useBoardMembers, useManagers, useStanding, useVendors, linkLots, decline, blockVendor, unblock, addBoardMember, removeBoardMember,
+  addManager, removeManager, setPastDue, type Member, type Vendor, type BoardMember,
 } from "@/lib/members"
 
 const day = (m: { toDate(): Date } | undefined) => m?.toDate().toLocaleDateString("en-US", { month: "short", day: "numeric" })
 const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`)
 
-/** Board only: who can log in and what they can do, so nobody needs the Firebase Console. */
+/**
+ * Who can log in and what they can do, so nobody needs the Firebase Console. The board sees every tab; the
+ * property manager sees only Lots, to mark lots past due.
+ */
 export function Members() {
   return (
     <>
       <PageHeader title="Members" description="Link owners to their lots, and manage vendors and the board." actions={<SiteNav current="members" />} />
       <Container className="py-5">
-        <BoardGate what="members">{(user) => <MembersBody user={user} />}</BoardGate>
+        <BoardGate what="members" staff>{(user) => <MembersBody user={user} />}</BoardGate>
       </Container>
     </>
   )
@@ -44,7 +48,9 @@ export function Members() {
 function MembersBody({ user }: { user: User }) {
   const { members, error } = useMembers()
   const { lots, error: rosterError } = useRoster()
-  const [tab, setTab] = useState(new URLSearchParams(location.search).get("tab") ?? "requests")
+  const board = !!useAccess()?.board
+  const asked = new URLSearchParams(location.search).get("tab")
+  const [tab, setTab] = useState(board ? asked ?? "requests" : "lots")
 
   if (error === "denied") return <RulesNotPublished />
   if (error || rosterError) return <InlineNotification kind="error" title="Can't load members." subtitle="Check your connection and reload the page." />
@@ -61,13 +67,15 @@ function MembersBody({ user }: { user: User }) {
   return (
     <Tabs value={tab} onValueChange={changeTab}>
       <Stack gap="lg">
-        <TabsList aria-label="Members">
-          <TabsTrigger value="requests">Requests{pending.length ? ` (${pending.length})` : ""}</TabsTrigger>
-          <TabsTrigger value="owners">Owners</TabsTrigger>
-          <TabsTrigger value="lots">Lots</TabsTrigger>
-          <TabsTrigger value="vendors">Vendors</TabsTrigger>
-          <TabsTrigger value="board">Board</TabsTrigger>
-        </TabsList>
+        {board && (
+          <TabsList aria-label="Members">
+            <TabsTrigger value="requests">Requests{pending.length ? ` (${pending.length})` : ""}</TabsTrigger>
+            <TabsTrigger value="owners">Owners</TabsTrigger>
+            <TabsTrigger value="lots">Lots</TabsTrigger>
+            <TabsTrigger value="vendors">Vendors</TabsTrigger>
+            <TabsTrigger value="board">Board</TabsTrigger>
+          </TabsList>
+        )}
         <TabsContent value="requests"><Requests user={user} members={members} lots={lots} /></TabsContent>
         <TabsContent value="owners"><Owners user={user} members={members} lots={lots} /></TabsContent>
         <TabsContent value="lots"><Lots user={user} members={members} lots={lots} /></TabsContent>
@@ -269,7 +277,7 @@ function Lots({ user, members, lots }: { user: User; members: Member[]; lots: Lo
         })}
       </ContainedList>
       <Text tone="muted">
-        Bylaws 3.1.6: an owner more than 30 days behind on assessments can't vote. While a lot is marked, its owners can't file a proxy, and the roll call won't take its vote. Only board members and the lot's own linked owners can see this.
+        Bylaws 3.1.6: an owner more than 30 days behind on assessments can't vote. While a lot is marked, its owners can't file a proxy, and the roll call won't take its vote. Only board members, the property manager and the lot's own linked owners can see this.
       </Text>
     </Stack>
   )
@@ -319,7 +327,7 @@ function Vendors({ user, members }: { user: User; members: Member[] }) {
           })}
         </ContainedList>
       )}
-      <Text tone="muted">Any vendor with a bid page link can log in and bid. Their bids are sealed: only board members can read them.</Text>
+      <Text tone="muted">Any vendor with a bid page link can log in and bid. Their bids are sealed: only board members and the property manager can read them.</Text>
       <ConfirmModal
         open={blocking !== null}
         onOpenChange={(o) => !o && setBlocking(null)}
@@ -333,44 +341,111 @@ function Vendors({ user, members }: { user: User; members: Member[] }) {
   )
 }
 
-/** Board members: who can see projects, bids, members and board settings. */
+/** Who runs the HOA: board members, and the property manager. */
 function Board({ user }: { user: User }) {
-  const phone = usePhone()
   const { board, error } = useBoardMembers()
+  const { managers, error: managerError } = useManagers()
+  return (
+    <Stack gap="xl">
+      <People
+        user={user}
+        people={board}
+        error={!!error}
+        icon={UserAdmin}
+        label="Board members"
+        addTitle="Add a board member"
+        addLabel="Add board member"
+        added={(who) => `${who} added to the board`}
+        already={(who) => `${who} is already on the board.`}
+        helper="They log in with this email. Board members see projects, bids, members and board settings, and record paper proxies. You can't remove yourself, so the board always has someone who can add members."
+        removeTitle="Remove from the board?"
+        removeDescription={(who) => `${who} loses access to projects, bids, members and board settings right away.`}
+        removeLabel="Remove board member"
+        add={addBoardMember}
+        remove={removeBoardMember}
+      />
+      <People
+        user={user}
+        people={managers}
+        error={!!managerError}
+        icon={UserFollow}
+        label="Property manager"
+        addTitle="Add a property manager"
+        addLabel="Add property manager"
+        added={(who) => `${who} added as property manager`}
+        already={(who) => `${who} is already a property manager.`}
+        helper="They log in with this email. A property manager sees and makes projects, records and edits bids, marks lots past due, and uses the Library. They don't vote or count toward quorum, and can't approve owners, change board settings or propose awards."
+        removeTitle="Remove property manager?"
+        removeDescription={(who) => `${who} loses access to projects, bids, lot standing and the Library right away.`}
+        removeLabel="Remove property manager"
+        add={addManager}
+        remove={removeManager}
+        emptyTitle="No property manager"
+        emptyDescription="Add your property manager's email so they can help with projects, bids and assessments."
+      />
+    </Stack>
+  )
+}
+
+/** A list of people by email, with add and remove. You can't remove yourself. */
+function People(p: {
+  user: User
+  people: BoardMember[] | undefined
+  error: boolean
+  icon: typeof UserAdmin
+  label: string
+  addTitle: string
+  addLabel: string
+  added: (who: string) => string
+  already: (who: string) => string
+  helper: string
+  removeTitle: string
+  removeDescription: (who: string) => string
+  removeLabel: string
+  add: (by: User, email: string, name: string) => Promise<void>
+  remove: (email: string) => Promise<void>
+  emptyTitle?: string
+  emptyDescription?: string
+}) {
+  const phone = usePhone()
   const [email, setEmail] = useState("")
   const [name, setName] = useState("")
   const [removing, setRemoving] = useState<string | null>(null)
-  const me = emailKey(user.email ?? "")
+  const me = emailKey(p.user.email ?? "")
 
-  if (error) return <InlineNotification kind="error" title="Can't load the board." subtitle="Check your connection and reload the page." />
-  if (!board) return <InlineLoading description="Loading the board" />
+  if (p.error) return <InlineNotification kind="error" title={`Can't load ${p.label.toLowerCase()}.`} subtitle="Check your connection and reload the page." />
+  if (!p.people) return <InlineLoading description={`Loading ${p.label.toLowerCase()}`} />
 
   const valid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
-  const already = board.some((b) => b.email === emailKey(email))
+  const already = p.people.some((b) => b.email === emailKey(email))
 
   return (
     <Stack gap="lg">
-      <ContainedList label="Board members">
-        {board.map((b) => (
-          <ContainedListItem
-            key={b.email}
-            icon={UserAdmin}
-            subtitle={[b.name && b.email, b.addedBy ? `Added by ${b.addedBy} ${day(b.addedAt)}` : "Added in the Firebase Console"].filter(Boolean).join(" · ")}
-            action={b.email === me ? <Text tone="muted">You</Text> : <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(b.email)}>Remove</Button>}
-          >
-            {b.name || b.email}
-          </ContainedListItem>
-        ))}
-      </ContainedList>
+      {p.people.length === 0 && p.emptyTitle ? (
+        <EmptyState size="sm" pictogram={Group} title={p.emptyTitle} description={p.emptyDescription} />
+      ) : (
+        <ContainedList label={p.label}>
+          {p.people.map((b) => (
+            <ContainedListItem
+              key={b.email}
+              icon={p.icon}
+              subtitle={[b.name && b.email, b.addedBy ? `Added by ${b.addedBy} ${day(b.addedAt)}` : "Added in the Firebase Console"].filter(Boolean).join(" · ")}
+              action={b.email === me ? <Text tone="muted">You</Text> : <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(b.email)}>Remove</Button>}
+            >
+              {b.name || b.email}
+            </ContainedListItem>
+          ))}
+        </ContainedList>
+      )}
       <Stack gap="md">
-        <Heading level={2}>Add a board member</Heading>
+        <Heading level={2}>{p.addTitle}</Heading>
         <form
           className="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={async (e) => {
             e.preventDefault()
             if (!valid || already) return
-            await addBoardMember(user, email, name.trim())
-            toast({ kind: "success", title: `${name.trim() || emailKey(email)} added to the board` })
+            await p.add(p.user, email, name.trim())
+            toast({ kind: "success", title: p.added(name.trim() || emailKey(email)) })
             setEmail("")
             setName("")
           }}
@@ -384,19 +459,19 @@ function Board({ user }: { user: User }) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-          <Button type="submit" variant="secondary" size={phone ? "xl" : "md"} fullWidth={phone} disabled={!valid || already}>Add board member</Button>
+          <Button type="submit" variant="secondary" size={phone ? "xl" : "md"} fullWidth={phone} disabled={!valid || already}>{p.addLabel}</Button>
         </form>
-        {already && <Text tone="muted">{emailKey(email)} is already on the board.</Text>}
-        <Text tone="muted">They log in with this email. Board members see projects, bids, members and board settings, and record paper proxies. You can't remove yourself, so the board always has someone who can add members.</Text>
+        {already && <Text tone="muted">{p.already(emailKey(email))}</Text>}
+        <Text tone="muted">{p.helper}</Text>
       </Stack>
       <ConfirmModal
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
-        title="Remove from the board?"
-        description={`${removing} loses access to projects, bids, members and board settings right away.`}
-        confirmLabel="Remove board member"
+        title={p.removeTitle}
+        description={p.removeDescription(removing ?? "")}
+        confirmLabel={p.removeLabel}
         danger
-        onConfirm={() => removing && removeBoardMember(removing)}
+        onConfirm={() => removing && p.remove(removing)}
       />
     </Stack>
   )

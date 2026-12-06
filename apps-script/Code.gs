@@ -203,6 +203,22 @@ function isBoard(user) {
   return firestoreGet('boardMembers/' + encodeURIComponent(user.email), user.idToken) !== null
 }
 
+/** The property manager (managers/{email}): works with the board's files, but isn't on the board. */
+function isManager(user) {
+  return firestoreGet('managers/' + encodeURIComponent(user.email), user.idToken) !== null
+}
+
+/** Board members and the property manager: the library's board folders and uploads. */
+function isStaff(user) {
+  return isBoard(user) || isManager(user)
+}
+
+function requireStaff(idToken) {
+  const user = signedIn(idToken)
+  if (!isStaff(user)) fail('not-board', 'Only board members and the property manager can do this')
+  return user
+}
+
 function requireBoard(idToken) {
   const user = signedIn(idToken)
   if (!isBoard(user)) fail('not-board', 'Only board members can do this')
@@ -212,7 +228,7 @@ function requireBoard(idToken) {
 /** A member: a board member, or an owner the board approved on the Members page (members/{uid}). */
 function requireMember(idToken) {
   const user = signedIn(idToken)
-  if (isBoard(user)) return user
+  if (isStaff(user)) return user
   const m = firestoreGet('members/' + encodeURIComponent(user.uid), user.idToken)
   if (!m || !m.status || m.status.stringValue !== 'approved') fail('not-member', 'Only Island Creek owners the board has confirmed can do this')
   return user
@@ -225,7 +241,7 @@ function list(req) {
   const key = String(req.folder || '')
   const folder = folderFor(key)
   if (FOLDERS[key].members) requireMember(req.idToken)
-  else requireBoard(req.idToken)
+  else requireStaff(req.idToken)
   const out = []
   collect(folder, '', out)
   if (GROUPED.indexOf(key) >= 0) {
@@ -294,11 +310,11 @@ function inMembersFolder(file) {
   return false
 }
 
-/** Returns a file's bytes: governing documents to members, everything else to board members. Google Docs come back as PDF. */
+/** Returns a file's bytes: governing documents to members, everything else to board members and the property manager. Google Docs come back as PDF. */
 function download(req) {
   const user = requireMember(req.idToken)
   const file = libraryFile(req.fileId)
-  if (!inMembersFolder(file) && !isBoard(user)) fail('not-board', 'Only board members can do this')
+  if (!inMembersFolder(file) && !isStaff(user)) fail('not-board', 'Only board members and the property manager can do this')
   const google = file.getMimeType().indexOf('application/vnd.google-apps') === 0
   const blob = google ? file.getAs('application/pdf') : file.getBlob()
   const name = google ? file.getName() + '.pdf' : file.getName()
@@ -348,9 +364,9 @@ function cleanName(name, fallback, original) {
   return (base || fallback) + '.' + ext
 }
 
-/** Board only: adds a file to any library folder (a paper or emailed proposal goes in Vendor quotes). */
+/** Board and property manager: adds a file to any library folder (a paper or emailed proposal goes in Vendor quotes). */
 function uploadToLibrary(req) {
-  const user = requireBoard(req.idToken)
+  const user = requireStaff(req.idToken)
   const key = String(req.folder || '')
   const file = folderFor(key).createFile(fileBlob(req.data, cleanName(req.name, 'Document')))
   file.setDescription('Uploaded by ' + user.email)

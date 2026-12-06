@@ -87,19 +87,24 @@ const bidsRef = (id: string) => collection(db, "projects", id, "bids")
 /** Lowercase, because Firebase keeps the email as typed and the board list is keyed by lowercase email. */
 export const emailKey = (email: string) => email.trim().toLowerCase()
 
-/** Board members are listed in boardMembers/{email}, set up in the Firebase Console. Undefined while checking. */
-export function useIsBoard(user: User | null | undefined) {
-  const [board, setBoard] = useState<boolean | undefined>(undefined)
+/** True if the login's email has a document in this list (boardMembers or managers). Undefined while checking. */
+function useListed(list: "boardMembers" | "managers", user: User | null | undefined) {
+  const [listed, setListed] = useState<boolean | undefined>(undefined)
   useEffect(() => {
-    if (user === undefined) return setBoard(undefined)
-    if (!user?.email || !user.emailVerified) return setBoard(false)
-    setBoard(undefined)
-    getDoc(doc(db, "boardMembers", emailKey(user.email)))
-      .then((s) => setBoard(s.exists()))
-      .catch(() => setBoard(false))
-  }, [user])
-  return board
+    if (user === undefined) return setListed(undefined)
+    if (!user?.email || !user.emailVerified) return setListed(false)
+    setListed(undefined)
+    getDoc(doc(db, list, emailKey(user.email)))
+      .then((s) => setListed(s.exists()))
+      .catch(() => setListed(false))
+  }, [user, list])
+  return listed
 }
+
+/** Board members are listed in boardMembers/{email}, set up in the Firebase Console. Undefined while checking. */
+export const useIsBoard = (user: User | null | undefined) => useListed("boardMembers", user)
+/** The property manager is listed in managers/{email}, added by the board on the Members page. */
+export const useIsManager = (user: User | null | undefined) => useListed("managers", user)
 
 function useLive<T>(subscribe: ((set: (v: T) => void, fail: () => void) => () => void) | null, deps: unknown[]) {
   const [value, setValue] = useState<T | undefined>(undefined)

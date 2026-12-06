@@ -97,14 +97,19 @@ Everything except the home page is behind login. GitHub Pages is static, so the 
 themselves (HTML and JavaScript) can be downloaded by anyone; the data is what's
 protected, by `firestore.rules` and the Apps Script bridge.
 
-| | Logged out | Logged in, not confirmed | Vendor | Owner (confirmed by the board) | Board |
-|---|---|---|---|---|---|
-| Home page | ✓ | ✓ | ✓ | ✓ | ✓ |
-| A bid page they were sent, their own bid | | ✓ | ✓ | ✓ | ✓ |
-| Directory, roll call, proxies, governing documents | | | | ✓ | ✓ |
-| Sign a proxy online | | | | ✓ (own lot, not past due) | |
-| Record a paper proxy, confirm or revoke any proxy | | | | revoke own | ✓ |
-| Board settings, projects, all bids, minutes, Members page | | | | | ✓ |
+| | Logged out | Logged in, not confirmed | Vendor | Owner (confirmed by the board) | Property manager | Board |
+|---|---|---|---|---|---|---|
+| Home page | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| A bid page they were sent, their own bid | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Directory, governing documents | | | | ✓ | ✓ | ✓ |
+| Roll call, proxies | | | | ✓ | view only | ✓ |
+| Sign a proxy online, vote, count toward quorum | | | | ✓ (own lot, not past due) | | |
+| Record a paper proxy, confirm or revoke any proxy | | | | revoke own | | ✓ |
+| Projects, all bids (record and edit), minutes and quote folders | | | | | ✓ | ✓ |
+| Mark a lot past due (Members → Lots) | | | | | ✓ | ✓ |
+| Board settings, approve owners, block vendors, add board or property manager, propose awards | | | | | | ✓ |
+
+The property manager is `managers/{email}`, added by a board member on Members → Board.
 
 Logging in alone grants nothing: anyone can log in with an email link. An owner then
 asks the board to confirm them (name and lot address), and a board member links their

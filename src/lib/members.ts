@@ -14,6 +14,7 @@ import { emailKey } from "@/lib/projects"
  *   Linking replaces "Confirm owner" on every electronic proxy: a linked owner's proxy is filed with
  *   the Secretary as it's signed.
  * - boardMembers/{email}: the board. The first one is added in the Firebase Console.
+ * - managers/{email}: the property manager, added by the board.
  * - lotStanding/{address}: assessments more than 30 days past due, so the lot can't vote (bylaws 3.1.6).
  *
  * One vote per lot (bylaws 3.1.1): several logins can be linked to one lot (co-owners), but the lot
@@ -95,18 +96,34 @@ export const blockVendor = (by: User, v: Vendor, existing: Member | undefined) =
 /** Unblocking a vendor removes the record the block made; a member who asked for access goes back to pending review. */
 export const unblock = (m: Member) => (m.kind === "vendor" ? deleteDoc(doc(db, "members", m.id)) : updateDoc(doc(db, "members", m.id), { status: "declined" }))
 
+const usePeople = (list: "boardMembers" | "managers") =>
+  useLive<BoardMember[]>(
+    (set, fail) => onSnapshot(collection(db, list), (s) => set(s.docs.map((d) => ({ ...(d.data({ serverTimestamps: "estimate" }) as Omit<BoardMember, "email">), email: d.id })).sort((a, b) => a.email.localeCompare(b.email))), fail),
+    [list],
+  )
+
 /** Board only. */
 export function useBoardMembers() {
-  const { value, error } = useLive<BoardMember[]>(
-    (set, fail) => onSnapshot(collection(db, "boardMembers"), (s) => set(s.docs.map((d) => ({ ...(d.data({ serverTimestamps: "estimate" }) as Omit<BoardMember, "email">), email: d.id })).sort((a, b) => a.email.localeCompare(b.email))), fail),
-    [],
-  )
+  const { value, error } = usePeople("boardMembers")
   return { board: value, error }
 }
 
 export const addBoardMember = (by: User, email: string, name: string) =>
   setDoc(doc(db, "boardMembers", emailKey(email)), { name, addedBy: by.email, addedAt: serverTimestamp() })
 export const removeBoardMember = (email: string) => deleteDoc(doc(db, "boardMembers", email))
+
+/**
+ * managers/{email}: the property manager. She sees and makes projects, records bids, marks lot standing and uses the
+ * board's library folders, but doesn't vote, approve owners, change board settings or propose awards. The board adds her.
+ */
+export function useManagers() {
+  const { value, error } = usePeople("managers")
+  return { managers: value, error }
+}
+
+export const addManager = (by: User, email: string, name: string) =>
+  setDoc(doc(db, "managers", emailKey(email)), { name, addedBy: by.email, addedAt: serverTimestamp() })
+export const removeManager = (email: string) => deleteDoc(doc(db, "managers", email))
 
 /** Board: every lot's standing. Owners can read only their own lots'. */
 export function useStanding(enabled: boolean) {
