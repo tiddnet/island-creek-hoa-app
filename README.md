@@ -72,19 +72,43 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
   checked against the server clock in `firestore.rules`.
 - **`bidRequests/{id}`** — the public half of a project out for bids: title,
   scope, location, contact note, `closesAt`, `open`. No budget, no owner data.
-- **`boardMembers/{email}`** — who counts as board for projects and bids. The
-  document id is the board member's email in lowercase; the fields don't matter.
-  Added by hand in the Firebase Console; the app can't write it.
+- **`boardMembers/{email}`** — the board. The document id is the board member's
+  email in lowercase. The first one is added by hand in the Firebase Console; after
+  that, board members add and remove each other on the Members page. Nobody can
+  remove themselves, so the board is never left empty.
+- **`members/{uid}`** — one per login. An owner asks to be linked to their lot on the
+  Proxies page; the board confirms them and links the lot(s) on the Members page, or
+  declines. Only linked owners can sign a proxy online, so it counts as filed with the
+  Secretary. A vendor the board blocks gets one too (`status: blocked`), which stops
+  their bids.
+- **`lotStanding/{address}`** — `pastDue: true` when a lot's assessments are more than
+  30 days late (bylaws 3.1.6): no proxy for that lot, and a board member's roll call
+  won't take its vote. Readable only by the board and that lot's linked owners.
 
 Bid quotes are links (Google Drive, Dropbox, the vendor's site), not uploads:
 file uploads need Cloud Storage, which needs the paid Blaze plan.
 
+## Who can do what
+
+| | Anyone | Logged-in owner (linked to a lot) | Vendor | Board |
+|---|---|---|---|---|
+| Directory, roll call | ✓ | ✓ | ✓ | ✓ |
+| Sign a proxy online | | ✓ (own lot, not past due) | | |
+| Record a paper proxy, confirm or revoke any proxy | | revoke own | | ✓ |
+| Board settings, projects, all bids | | | own bid | ✓ |
+| Members page | | | | ✓ |
+
+Logging in alone grants nothing: anyone can log in with an email link, then an owner
+asks the board to confirm them. Roster and meetings are still open to anyone with the
+URL (see `firestore.rules`).
+
 ## One-time setup for projects and bids
 
 1. Publish the updated `firestore.rules`.
-2. For each board member, Firebase Console -> Firestore -> Start collection
-   `boardMembers` -> Document ID = their email in lowercase (for example
-   `name@example.com`), with any field (for example `name`).
+2. Add yourself as the first board member: Firebase Console -> Firestore -> Start
+   collection `boardMembers` -> Document ID = your email in lowercase (for example
+   `name@example.com`), with any field (for example `name`). Add everyone else on
+   the Members page.
 3. Email link sign-in must be on (step 2 below). Vendors log in the same way.
 
 ## One-time setup for proxies
@@ -159,3 +183,9 @@ then delete that doc. Production builds ignore the parameter.
 to GitHub Pages on every push to `main`. Pull requests run build + audit only.
 Requires **Settings -> Pages -> Source: GitHub Actions** (a one-time repo
 setting; until it is switched, Pages keeps serving the branch root).
+
+## Checking the security rules
+
+`scripts/rules.test.mjs` runs about 50 allow/deny checks against `firestore.rules` on the
+local emulator (board lockout, owner linking, past-due lots, vendor blocking). How to
+run it is at the top of the file.

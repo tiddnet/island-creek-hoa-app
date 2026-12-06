@@ -17,6 +17,7 @@ export default defineConfig({
         projects: path.resolve(__dirname, "projects.html"),
         bid: path.resolve(__dirname, "bid.html"),
         library: path.resolve(__dirname, "library.html"),
+        members: path.resolve(__dirname, "members.html"),
       },
     },
   },

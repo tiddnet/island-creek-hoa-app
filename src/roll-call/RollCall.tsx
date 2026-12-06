@@ -27,6 +27,9 @@ import {
 import type { Timestamp } from "firebase/firestore"
 import { useSettings, type AgendaItem } from "@/lib/settings"
 import { useProxies, proxyCounts, holderLabel, type Proxy } from "@/lib/proxies"
+import { useUser } from "@/lib/auth"
+import { useIsBoard } from "@/lib/projects"
+import { useStanding } from "@/lib/members"
 
 const { iso, display } = today()
 
@@ -46,6 +49,10 @@ export function RollCall() {
   // are published), the roll call still works without them.
   const { settings, error: settingsError } = useSettings()
   const { proxies, error: proxyError } = useProxies(iso)
+  // Lot standing is private to the board, so only a logged-in board member's roll call knows which lots
+  // can't vote (bylaws 3.1.6). Everyone else's works as before.
+  const board = useIsBoard(useUser())
+  const { standing } = useStanding(board === true)
   const [confirmClear, setConfirmClear] = useState(false)
   // On a phone the "Present" label crowds out the address, which is what people scan for; the switch shows the state.
   const phone = usePhone()
@@ -158,7 +165,7 @@ export function RollCall() {
             ))}
           </ContainedList>
 
-          <Motions meeting={meeting} present={present} proxyByLot={proxyByLot} agenda={agenda} />
+          <Motions meeting={meeting} present={present} proxyByLot={proxyByLot} agenda={agenda} pastDue={(a) => !!standing?.[a]?.pastDue} />
           <Notes meeting={meeting} />
           {meeting.calledToOrder && <Minutes meeting={meeting} lots={lots} />}
 
@@ -195,7 +202,10 @@ export function RollCall() {
   )
 }
 
-function Motions({ meeting, present, proxyByLot, agenda }: { meeting: Meeting; present: Lot[]; proxyByLot: Record<string, Proxy>; agenda: AgendaItem[] }) {
+function Motions({ meeting, present: inRoom, proxyByLot, agenda, pastDue }: { meeting: Meeting; present: Lot[]; proxyByLot: Record<string, Proxy>; agenda: AgendaItem[]; pastDue: (address: string) => boolean }) {
+  // Present lots that can vote; a lot more than 30 days behind on assessments can't (bylaws 3.1.6).
+  const present = inRoom.filter((l) => !pastDue(l.address))
+  const barred = inRoom.filter((l) => pastDue(l.address))
   const phone = usePhone()
   const [text, setText] = useState("")
   const [removing, setRemoving] = useState<string | null>(null)
@@ -206,6 +216,13 @@ function Motions({ meeting, present, proxyByLot, agenda }: { meeting: Meeting; p
     <Stack gap="md">
       <Heading level={2}>Motions and votes</Heading>
       <Text tone="muted">Only lots present in person or by proxy can vote. One vote per lot. A directed proxy's vote is cast as the owner chose. Close the vote to record the result: it passes with more yes than no votes.</Text>
+      {barred.length > 0 && (
+        <InlineNotification
+          kind="warning"
+          title={`${barred.map((l) => l.address).join(", ")} can't vote.`}
+          subtitle="Assessments more than 30 days past due (bylaws 3.1.6), as marked on the Members page. Only board members see this."
+        />
+      )}
       {notYetMoved.length > 0 && (
         <ContainedList label="From the agenda" className="no-print">
           {notYetMoved.map((a) => (
@@ -278,7 +295,7 @@ function Motions({ meeting, present, proxyByLot, agenda }: { meeting: Meeting; p
                   </StatusIndicator>
                 )}
               </Inline>
-              {present.length === 0 && !closed && <Text tone="muted">Mark lots present to enable voting.</Text>}
+              {inRoom.length === 0 && !closed && <Text tone="muted">Mark lots present to enable voting.</Text>}
               {present.map((lot) => (
                 <Inline key={lot.address} justify="between" wrap>
                   <Stack gap="none">

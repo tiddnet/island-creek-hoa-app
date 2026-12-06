@@ -22,6 +22,11 @@ import { useRoster, useMeeting, type Lot, type Vote } from "@/lib/meeting"
 import { useSettings, PROXY_AMENDMENT, type AgendaItem } from "@/lib/settings"
 import { useProxies, fileProxy, revokeProxy, confirmProxy, proxyCounts, holderLabel, ProxyExists, type HolderKind, type Proxy } from "@/lib/proxies"
 import { useUser, emailLoginLink, arrivedFromLoginLink, rememberedEmail, finishLogin, logOut } from "@/lib/auth"
+import { useIsBoard } from "@/lib/projects"
+import { useMyMember, useLotStanding, requestAccess, updateRequest, type Member } from "@/lib/members"
+import { BoardGate } from "@/shared/BoardGate"
+import { MultiSelect } from "@/components/vita/dropdown"
+import { TextArea } from "@/components/vita/text-input"
 import { formatDay, fromIso, toIso } from "@/lib/dates"
 
 const base = import.meta.env.BASE_URL
@@ -91,6 +96,8 @@ export function Proxies() {
 function Filed({ proxies, calledToOrderMs, electronicOn }: { proxies: (Proxy & { id: string })[]; calledToOrderMs?: number; electronicOn: boolean }) {
   const [revoking, setRevoking] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<Proxy & { id: string } | null>(null)
+  const user = useUser()
+  const board = useIsBoard(user)
   const sorted = [...proxies].sort((a, b) => a.lot.localeCompare(b.lot))
   const counting = sorted.filter((p) => proxyCounts(p, calledToOrderMs, electronicOn)).length
 
@@ -105,7 +112,10 @@ function Filed({ proxies, calledToOrderMs, electronicOn }: { proxies: (Proxy & {
         <ContainedList label={`Filed proxies: ${counting} ${counting === 1 ? "lot counts" : "lots count"} as present`}>
           {sorted.map((p) => {
             const counts = proxyCounts(p, calledToOrderMs, electronicOn)
-            const needsCheck = p.method === "electronic" && electronicOn && !p.confirmed && !p.revoked
+            // Proxies signed before owners were linked on the Members page still need the Secretary's check.
+            const needsCheck = p.method === "electronic" && electronicOn && !p.confirmed && !p.ownerLinked && !p.revoked
+            // The board revokes on notice to the person presiding; an owner can revoke the proxy they signed.
+            const canRevoke = !!board || (!!user && p.signerUid === user.uid)
             const why = p.revoked
               ? `Revoked ${p.revoked.at.toDate().toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
               : p.method === "electronic" && !electronicOn
@@ -127,14 +137,16 @@ function Filed({ proxies, calledToOrderMs, electronicOn }: { proxies: (Proxy & {
                 action={
                   why ? (
                     <StatusIndicator kind={p.revoked ? "undefined" : "warning"} size="sm">{why}</StatusIndicator>
-                  ) : needsCheck ? (
+                  ) : needsCheck && board ? (
                     <ButtonSet>
                       <Button size="sm" variant="secondary" onClick={() => setConfirming(p)}>Confirm owner</Button>
                       <Button size="sm" variant="danger-ghost" onClick={() => setRevoking(p.id)}>Revoke</Button>
                     </ButtonSet>
-                  ) : (
+                  ) : needsCheck ? (
+                    <StatusIndicator kind="pending" size="sm">Waiting for the Secretary</StatusIndicator>
+                  ) : canRevoke ? (
                     <Button size="sm" variant="danger-ghost" onClick={() => setRevoking(p.id)}>Revoke</Button>
-                  )
+                  ) : undefined
                 }
               >
                 {p.lot}
@@ -144,7 +156,7 @@ function Filed({ proxies, calledToOrderMs, electronicOn }: { proxies: (Proxy & {
         </ContainedList>
       )}
       <Text tone="muted">
-        Lots with a proxy count as present for quorum. A proxy signed online counts once the Secretary confirms the signer owns the lot. A proxy can be revoked only by notice to the person presiding (bylaws 3.1.5).
+        Lots with a proxy count as present for quorum. Only owners the board has linked to a lot can sign online, so their proxies count as filed with the Secretary. A proxy can be revoked only by notice to the person presiding (bylaws 3.1.5).
       </Text>
       <ConfirmModal
         open={confirming !== null}
@@ -161,7 +173,7 @@ function Filed({ proxies, calledToOrderMs, electronicOn }: { proxies: (Proxy & {
         description="Do this when the owner tells the person presiding, or revokes it themselves. The lot no longer counts as present by proxy, and its directed votes are removed."
         confirmLabel="Revoke proxy"
         danger
-        onConfirm={() => revoking && revokeProxy(revoking, "presiding officer")}
+        onConfirm={() => revoking && revokeProxy(revoking, board ? "presiding officer" : "owner")}
       />
     </Stack>
   )
@@ -181,7 +193,7 @@ function FileProxy({ lots, meetingDate, agenda, electronicOn }: { lots: Lot[]; m
       {electronicOn && (
         <RadioGroup legend="How it's signed" value={method} onValueChange={(v) => setMethod(v as "electronic" | "paper")}>
           <RadioButton value="electronic" label="Online, by the owner" helperText="The owner logs in with their email and signs here." />
-          <RadioButton value="paper" label="On paper, recorded by the Secretary" helperText="The Secretary enters a signed, witnessed paper proxy." />
+          <RadioButton value="paper" label="On paper, recorded by the Secretary" helperText="A board member enters a signed, witnessed paper proxy." />
         </RadioGroup>
       )}
       {method === "electronic" ? (
@@ -190,10 +202,14 @@ function FileProxy({ lots, meetingDate, agenda, electronicOn }: { lots: Lot[]; m
         ) : user === null ? (
           <Login />
         ) : (
-          <ProxyForm key={`e${filed}`} method="electronic" user={user} lots={lots} meetingDate={meetingDate} agenda={agenda} onFiled={() => setFiled((n) => n + 1)} />
+          <OwnerCheck user={user} lots={lots}>
+            {(ownLots) => <ProxyForm key={`e${filed}`} method="electronic" user={user} lots={lots} ownLots={ownLots} meetingDate={meetingDate} agenda={agenda} onFiled={() => setFiled((n) => n + 1)} />}
+          </OwnerCheck>
         )
       ) : (
-        <ProxyForm key={`p${filed}`} method="paper" lots={lots} meetingDate={meetingDate} agenda={agenda} onFiled={() => setFiled((n) => n + 1)} />
+        <BoardGate what="paper proxies" verb="record">
+          {() => <ProxyForm key={`p${filed}`} method="paper" lots={lots} meetingDate={meetingDate} agenda={agenda} onFiled={() => setFiled((n) => n + 1)} />}
+        </BoardGate>
       )}
     </Stack>
   )
@@ -238,9 +254,12 @@ function Login() {
 
 type Choice = Vote | "holder"
 
-function ProxyForm({ method, user, lots, meetingDate, agenda, onFiled }: { method: "electronic" | "paper"; user?: User; lots: Lot[]; meetingDate: string; agenda: AgendaItem[]; onFiled: () => void }) {
+function ProxyForm({ method, user, lots, ownLots, meetingDate, agenda, onFiled }: { method: "electronic" | "paper"; user?: User; lots: Lot[]; ownLots?: string[]; meetingDate: string; agenda: AgendaItem[]; onFiled: () => void }) {
   const phone = usePhone()
-  const [lot, setLot] = useState<string>()
+  // An owner signing online picks from the lots the board linked them to; the only one, if there's one.
+  const [lot, setLot] = useState<string | undefined>(ownLots?.length === 1 ? ownLots[0] : undefined)
+  const standing = useLotStanding(lot)
+  const pastDue = !!standing?.pastDue
   const [ownerName, setOwnerName] = useState("")
   const [holderKind, setHolderKind] = useState<HolderKind>("owner")
   const [holderLot, setHolderLot] = useState<string>()
@@ -260,7 +279,7 @@ function ProxyForm({ method, user, lots, meetingDate, agenda, onFiled }: { metho
   const directions = Object.fromEntries(Object.entries(choices).filter(([, c]) => c !== "holder")) as Record<string, Vote>
 
   const ready =
-    !!lot && ownerName.trim().length > 1 &&
+    !!lot && !pastDue && ownerName.trim().length > 1 &&
     (holderKind === "secretary" || (holderKind === "owner" && !!holderLot) || (holderKind === "agent" && agentName.trim().length > 1)) &&
     (type === "general" || Object.keys(directions).length > 0) &&
     (method === "electronic" ? consent : witness.trim().length > 1 && datedOk)
@@ -282,6 +301,7 @@ function ProxyForm({ method, user, lots, meetingDate, agenda, onFiled }: { metho
         witness: method === "paper" ? witness.trim() : undefined,
         datedOn: method === "paper" ? toIso(datedOn!) : undefined,
         consent: method === "electronic" ? true : undefined,
+        ownerLinked: method === "electronic" ? true : undefined,
         signerEmail: user?.email ?? undefined,
         signerUid: user?.uid,
       })
@@ -306,8 +326,10 @@ function ProxyForm({ method, user, lots, meetingDate, agenda, onFiled }: { metho
         <Dropdown
           label="Lot"
           placeholder="Choose a lot"
-          items={lots.map((l) => ({ value: l.address, label: l.address, description: l.owner }))}
+          items={lots.filter((l) => !ownLots || ownLots.includes(l.address)).map((l) => ({ value: l.address, label: l.address, description: l.owner }))}
           value={lot}
+          invalid={pastDue}
+          invalidText="This lot's assessments are more than 30 days past due, so it can't vote or give a proxy (bylaws 3.1.6). Ask the Treasurer about bringing it up to date."
           onValueChange={(v) => { setLot(v); if (v === holderLot) setHolderLot(undefined) }}
         />
         <TextInput
@@ -406,6 +428,85 @@ function ProxyForm({ method, user, lots, meetingDate, agenda, onFiled }: { metho
           onAction={submit}
         >
           {method === "electronic" ? "Sign and file proxy" : "Record paper proxy"}
+        </Button>
+      </div>
+    </Stack>
+  )
+}
+
+/**
+ * Only an owner the board has linked to a lot can sign a proxy online. Anyone else asks to be linked here, and
+ * the board confirms them on the Members page.
+ */
+function OwnerCheck({ user, lots, children }: { user: User; lots: Lot[]; children: (ownLots: string[]) => React.ReactNode }) {
+  const { member, error } = useMyMember(user)
+  if (error) return <InlineNotification kind="error" title="Can't check your lot." subtitle="Check your connection and reload the page." />
+  if (member === undefined) return <InlineLoading description="Checking your lot" />
+  if (member?.status === "approved" && member.lots?.length) return <>{children(member.lots)}</>
+
+  return (
+    <Stack gap="lg">
+      <Inline justify="between" wrap>
+        <Text tone="muted">Logged in as {user.email}</Text>
+        <Button variant="ghost" size="sm" onClick={() => logOut()}>Log out</Button>
+      </Inline>
+      {member?.status === "declined" || member?.status === "blocked" ? (
+        <InlineNotification
+          kind="warning"
+          title="The board couldn't confirm you own a lot."
+          subtitle="Ask the Secretary to check your details, or give the Secretary a signed paper proxy instead."
+        />
+      ) : (
+        <AskToLink key={member?.id ?? "new"} user={user} lots={lots} member={member} />
+      )}
+    </Stack>
+  )
+}
+
+function AskToLink({ user, lots, member }: { user: User; lots: Lot[]; member: Member | null }) {
+  const [name, setName] = useState(member?.name ?? "")
+  const [claimed, setClaimed] = useState<string[]>(member?.lotsClaimed ?? [])
+  const [note, setNote] = useState(member?.note ?? "")
+  const unchanged = !!member && name.trim() === member.name && note.trim() === (member.note ?? "") && claimed.join() === (member.lotsClaimed ?? []).join()
+  const ready = name.trim().length > 1 && claimed.length > 0 && claimed.length <= 4 && !unchanged
+
+  return (
+    <Stack gap="md">
+      {member ? (
+        <InlineNotification
+          kind="info"
+          title="Waiting for the board to confirm you."
+          subtitle="A board member checks that you own the lot, usually before the meeting. Once they do, you can sign your proxy here."
+        />
+      ) : (
+        <Text>Before you sign online, the board confirms that you own your lot. You only do this once.</Text>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextInput label="Your full name" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+        <MultiSelect
+          label="Your lot"
+          items={lots.map((l) => ({ value: l.address, label: l.address }))}
+          value={claimed}
+          onValueChange={setClaimed}
+        />
+      </div>
+      <TextArea
+        label="Anything the board should know"
+        optional
+        rows={2}
+        maxLength={500}
+        placeholder="I co-own this lot with my spouse"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <div>
+        <Button
+          variant={member ? "secondary" : "primary"}
+          disabled={!ready}
+          feedback={{ loading: "Sending", success: member ? "Updated" : "Sent", error: "Not sent" }}
+          onAction={() => (member ? updateRequest(member.id, name.trim(), claimed, note.trim()) : requestAccess(user, name.trim(), claimed, note.trim()))}
+        >
+          {member ? "Update request" : "Ask the board to confirm me"}
         </Button>
       </div>
     </Stack>

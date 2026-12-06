@@ -2,16 +2,11 @@ rules_version = '2';
 
 // Paste this into Firebase Console -> Firestore Database -> Rules -> Publish.
 //
-// Current posture (bootstrap phase, single trusted operator, URL not yet
-// shared beyond the HOA): both `roster` and `meetings` are world-read-write.
-// That's what makes the seed script and live multi-device roll-call work
-// with zero backend code -- anyone with the site URL could currently edit
-// ownership data or an attendance record.
-//
-// TODO once this tool has more than one real user or the URL becomes
-// widely known: add Firebase Auth (e.g. a board member allowlist), lock
-// `roster` writes to an admin-only path, and require request.auth.uid in
-// that allowlist for `meetings` writes.
+// Board settings, proxy confirmation and paper proxies, projects, bids, members and lot standing
+// are locked to board members (boardMembers/{email}). Still open to anyone with the site URL:
+// `roster` (the seed script writes it without logging in) and `meetings` (the roll call runs on
+// shared devices at the meeting without a login). Locking those needs a board login on every
+// roll-call device and an authenticated seed script.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /roster/{lot} {
@@ -20,41 +15,10 @@ service cloud.firestore {
     match /meetings/{date} {
       allow read, write: if true;
     }
-    // Board settings (next meeting, agenda, electronic proxies switch). Open like the rest during
-    // the bootstrap phase; lock to the board allowlist when sign-in for board members lands.
-    match /settings/{id} {
-      allow read, write: if true;
-    }
-    // Proxies. Anyone can read and revoke during the bootstrap phase (same posture as meetings).
-    // Filing: an electronic proxy must come from a logged-in owner with a verified email, who agreed
-    // to sign electronically; a paper proxy is recorded by the Secretary with the witness and date.
-    match /proxies/{id} {
-      function validNew(d) {
-        return d.keys().hasAll(['meeting', 'lot', 'ownerName', 'holder', 'type', 'method', 'signedAt'])
-          && d.signedAt == request.time
-          && !('confirmed' in d) && !('revoked' in d)
-          && d.type in ['general', 'directed']
-          && d.holder.kind in ['owner', 'secretary', 'agent']
-          && (
-            (d.method == 'paper' && d.witness is string && d.datedOn is string)
-            || (d.method == 'electronic' && d.consent == true
-                && request.auth != null && request.auth.token.email_verified == true
-                && d.signerUid == request.auth.uid)
-          );
-      }
-      allow read: if true;
-      allow create: if validNew(request.resource.data);
-      // Revoke or confirm: only that field is added, once. Refile: a revoked proxy is replaced.
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked'])
-                        && !('revoked' in resource.data))
-                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmed'])
-                        && resource.data.method == 'electronic' && !('confirmed' in resource.data))
-                    || ('revoked' in resource.data && validNew(request.resource.data));
-      allow delete: if false;
-    }
-    // Board check for sealed bids and projects. A board member is listed as boardMembers/{email}
-    // (document id = their email in lowercase), added by hand in the Firebase Console; the app can't
-    // write it. Each person can read only their own entry, so the app can tell them if they're board.
+    // Who's who. A board member is listed as boardMembers/{email} (document id = their email in
+    // lowercase). The first one is added by hand in the Firebase Console; after that, board members add
+    // and remove each other on the Members page. A board member can't remove themselves, so the board
+    // can never be left empty.
     function verifiedEmail() {
       return request.auth != null && request.auth.token.email_verified == true
         && request.auth.token.email is string;
@@ -63,9 +27,121 @@ service cloud.firestore {
       return verifiedEmail()
         && exists(/databases/$(database)/documents/boardMembers/$(request.auth.token.email.lower()));
     }
+    function memberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.uid);
+    }
+    // An owner the board has linked to this lot on the Members page.
+    function ownsLot(lot) {
+      return verifiedEmail() && exists(memberPath())
+        && get(memberPath()).data.get('status', '') == 'approved'
+        && lot in get(memberPath()).data.get('lots', []);
+    }
+    // Bylaws 3.1.6: an owner more than 30 days behind on assessments can't vote, so can't give a proxy.
+    function canVote(lot) {
+      return !exists(/databases/$(database)/documents/lotStanding/$(lot))
+        || get(/databases/$(database)/documents/lotStanding/$(lot)).data.get('pastDue', false) != true;
+    }
+    function str(d, k, min, max) {
+      return d[k] is string && d[k].size() >= min && d[k].size() <= max;
+    }
+
     match /boardMembers/{email} {
-      allow get: if verifiedEmail() && request.auth.token.email.lower() == email;
-      allow list, write: if false;
+      allow get: if (verifiedEmail() && request.auth.token.email.lower() == email) || isBoard();
+      allow list: if isBoard();
+      allow create: if isBoard() && email == email.lower() && email.matches('[^@ ]+@[^@ ]+[.][^@ ]+')
+        && request.resource.data.keys().hasOnly(['name', 'addedBy', 'addedAt'])
+        && str(request.resource.data, 'name', 0, 120)
+        && request.resource.data.addedBy == request.auth.token.email
+        && request.resource.data.addedAt == request.time;
+      allow delete: if isBoard() && email != request.auth.token.email.lower();
+      allow update: if false;
+    }
+
+    // One per login (document id = login id). Anyone who logs in can ask to be linked to their lot;
+    // only the board decides (status approved, declined or blocked) and links lots. A vendor the board
+    // blocks gets a record here too, created by the board.
+    match /members/{uid} {
+      function own() { return request.auth != null && request.auth.uid == uid; }
+      function validAsk(d) {
+        return str(d, 'name', 1, 120) && str(d, 'note', 0, 500)
+          && d.lotsClaimed is list && d.lotsClaimed.size() <= 4;
+      }
+      function validDecision(d) {
+        return d.status in ['approved', 'declined', 'blocked']
+          && d.lots is list && d.lots.size() <= 4
+          && (d.status == 'approved' || d.lots.size() == 0)
+          && d.decidedBy == request.auth.token.email
+          && d.decidedAt == request.time;
+      }
+      allow get: if own() || isBoard();
+      allow list: if isBoard();
+      allow create: if (own() && verifiedEmail()
+                        && request.resource.data.keys().hasOnly(['email', 'name', 'note', 'lotsClaimed', 'requestedAt'])
+                        && request.resource.data.email == request.auth.token.email
+                        && request.resource.data.requestedAt == request.time
+                        && validAsk(request.resource.data))
+                    || (isBoard()
+                        && request.resource.data.keys().hasOnly(['email', 'name', 'kind', 'status', 'lots', 'decidedBy', 'decidedAt'])
+                        && str(request.resource.data, 'email', 3, 200) && str(request.resource.data, 'name', 0, 120)
+                        && validDecision(request.resource.data));
+      allow update: if (own()
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'note', 'lotsClaimed'])
+                        && validAsk(request.resource.data))
+                    || (isBoard()
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lots', 'decidedBy', 'decidedAt'])
+                        && validDecision(request.resource.data));
+      allow delete: if isBoard();
+    }
+
+    // Assessment standing per lot (document id = the lot's address). Board only, plus the lot's own
+    // linked owners, so a neighbor's standing isn't public.
+    match /lotStanding/{lot} {
+      allow get: if isBoard() || ownsLot(lot);
+      allow list: if isBoard();
+      allow create, update: if isBoard()
+        && request.resource.data.keys().hasOnly(['pastDue', 'updatedBy', 'updatedAt'])
+        && request.resource.data.pastDue is bool
+        && request.resource.data.updatedBy == request.auth.token.email
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Board settings (next meeting, agenda, electronic proxies switch). Everyone reads them (owners
+    // need the meeting date and agenda to file a proxy); only the board changes them.
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isBoard();
+    }
+    // Proxies. Anyone can read (the roll call counts them). A paper proxy is recorded by a board
+    // member (the Secretary) with the witness and date. An electronic proxy comes from a logged-in
+    // owner the board has linked to that lot on the Members page, who agreed to sign electronically,
+    // so it's filed with the Secretary as it's signed. No proxy for a lot that can't vote (3.1.6).
+    match /proxies/{id} {
+      function validNew(d) {
+        return d.keys().hasAll(['meeting', 'lot', 'ownerName', 'holder', 'type', 'method', 'signedAt'])
+          && d.signedAt == request.time
+          && !('confirmed' in d) && !('revoked' in d)
+          && d.type in ['general', 'directed']
+          && d.holder.kind in ['owner', 'secretary', 'agent']
+          && canVote(d.lot)
+          && (
+            (d.method == 'paper' && isBoard() && d.witness is string && d.datedOn is string)
+            || (d.method == 'electronic' && d.consent == true && d.ownerLinked == true
+                && d.signerUid == request.auth.uid && ownsLot(d.lot))
+          );
+      }
+      allow read: if true;
+      allow create: if validNew(request.resource.data);
+      // Revoke (board, or the owner who signed it) or confirm (board): only that field is added, once.
+      // Refile: a revoked proxy is replaced.
+      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked'])
+                        && !('revoked' in resource.data)
+                        && (isBoard() || (request.auth != null && resource.data.get('signerUid', '') == request.auth.uid)))
+                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmed'])
+                        && isBoard()
+                        && resource.data.method == 'electronic' && !('confirmed' in resource.data))
+                    || ('revoked' in resource.data && validNew(request.resource.data));
+      allow delete: if false;
     }
     // The public half of a project out for bids: scope, location, deadline. No budget, no owners.
     match /bidRequests/{id} {
@@ -85,8 +161,9 @@ service cloud.firestore {
           let r = get(/databases/$(database)/documents/bidRequests/$(id)).data;
           return r.open == true && request.time < r.closesAt;
         }
-        function str(d, k, min, max) {
-          return d[k] is string && d[k].size() >= min && d[k].size() <= max;
+        // A vendor the board blocked on the Members page can't send or change bids.
+        function blocked() {
+          return exists(memberPath()) && get(memberPath()).data.get('status', '') == 'blocked';
         }
         function validBid(d) {
           return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
@@ -107,15 +184,19 @@ service cloud.firestore {
                     && str(d.quoteFile, 'id', 1, 200) && str(d.quoteFile, 'name', 1, 200)));
         }
         allow read: if isBoard() || (request.auth != null && request.auth.uid == uid);
-        allow create: if verifiedEmail() && request.auth.uid == uid && biddingOpen()
+        allow create: if verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
           && validBid(request.resource.data) && request.resource.data.submittedAt == request.time
           && !('updatedAt' in request.resource.data);
-        allow update: if verifiedEmail() && request.auth.uid == uid && biddingOpen()
+        allow update: if verifiedEmail() && request.auth.uid == uid && biddingOpen() && !blocked()
           && validBid(request.resource.data)
           && request.resource.data.submittedAt == resource.data.submittedAt
           && request.resource.data.updatedAt == request.time;
         allow delete: if false;
       }
+    }
+    // The Members page lists vendors from every project's bids at once (a collection group query).
+    match /{path=**}/bids/{uid} {
+      allow read: if isBoard();
     }
     match /{document=**} {
       allow read, write: if false;

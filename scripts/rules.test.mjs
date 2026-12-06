@@ -1,0 +1,101 @@
+// Checks firestore.rules on the local emulator only (project "demo-icrules", never live data).
+//
+//   mkdir -p /tmp/rt && cd /tmp/rt && npm i firebase-tools @firebase/rules-unit-testing firebase
+//   cp <repo>/scripts/rules.test.mjs . && npx firebase emulators:exec --only firestore --project demo-icrules \
+//     "node rules.test.mjs <repo>/firestore.rules"
+import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing"
+import { readFileSync } from "node:fs"
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, collection, getDocs, collectionGroup, Timestamp } from "firebase/firestore"
+
+const env = await initializeTestEnvironment({
+  projectId: "demo-icrules",
+  firestore: { rules: readFileSync(process.argv[2], "utf8"), host: "127.0.0.1", port: 8080 },
+})
+const tok = (email) => ({ email, email_verified: true })
+const todd = env.authenticatedContext("todd", tok("Todd@Example.com")).firestore()
+const ann = env.authenticatedContext("ann", tok("ann@example.com")).firestore()
+const bob = env.authenticatedContext("bob", tok("bob@example.com")).firestore()
+const ven = env.authenticatedContext("ven", tok("ven@example.com")).firestore()
+const anon = env.unauthenticatedContext().firestore()
+const LOT = "39200 Island Creek Dr", LOT2 = "39202 Island Creek Dr"
+let n = 0, failed = 0
+const t = async (name, p) => { n++; try { await p; console.log("ok  ", name) } catch (e) { failed++; console.log("FAIL", name, e.message) } }
+
+await env.withSecurityRulesDisabled(async (c) => {
+  const db = c.firestore()
+  await setDoc(doc(db, "boardMembers", "todd@example.com"), { name: "console" }) // console-added
+  await setDoc(doc(db, "bidRequests", "p1"), { open: true, closesAt: Timestamp.fromMillis(Date.now() + 864e5) })
+})
+
+// Board membership
+await t("console-added board member can read own entry", assertSucceeds(getDoc(doc(todd, "boardMembers", "todd@example.com"))))
+await t("non-board can't list board", assertFails(getDocs(collection(ann, "boardMembers"))))
+await t("non-board can't add self to board", assertFails(setDoc(doc(ann, "boardMembers", "ann@example.com"), { name: "Ann", addedBy: "ann@example.com", addedAt: serverTimestamp() })))
+await t("board adds board member", assertSucceeds(setDoc(doc(todd, "boardMembers", "bob@example.com"), { name: "Bob", addedBy: "Todd@Example.com", addedAt: serverTimestamp() })))
+await t("board can't add uppercase id", assertFails(setDoc(doc(todd, "boardMembers", "X@example.com"), { name: "", addedBy: "Todd@Example.com", addedAt: serverTimestamp() })))
+await t("board lists board", assertSucceeds(getDocs(collection(todd, "boardMembers"))))
+await t("can't remove yourself", assertFails(deleteDoc(doc(todd, "boardMembers", "todd@example.com"))))
+await t("board member reads another board entry", assertSucceeds(getDoc(doc(bob, "boardMembers", "todd@example.com"))))
+
+// Settings
+await t("anyone reads settings", assertSucceeds(getDoc(doc(anon, "settings", "board"))))
+await t("non-board can't change settings", assertFails(setDoc(doc(ann, "settings", "board"), { electronicProxies: true }, { merge: true })))
+await t("board changes settings", assertSucceeds(setDoc(doc(todd, "settings", "board"), { electronicProxies: true, nextMeeting: "2027-01-10" }, { merge: true })))
+
+// Members
+await t("ann requests access", assertSucceeds(setDoc(doc(ann, "members", "ann"), { email: "ann@example.com", name: "Ann", note: "", lotsClaimed: [LOT], requestedAt: serverTimestamp() })))
+await t("ann can't approve herself on create", assertFails(setDoc(doc(bob, "members", "bob"), { email: "bob@example.com", name: "B", note: "", lotsClaimed: [], requestedAt: serverTimestamp(), status: "approved" })))
+await t("ann can't approve herself", assertFails(updateDoc(doc(ann, "members", "ann"), { status: "approved", lots: [LOT] })))
+await t("ann can't read others/list", assertFails(getDocs(collection(ann, "members"))))
+await t("ann reads own", assertSucceeds(getDoc(doc(ann, "members", "ann"))))
+await t("ann edits her ask", assertSucceeds(updateDoc(doc(ann, "members", "ann"), { note: "Co-owner with Sam" })))
+await t("ann can't file e-proxy before approval", assertFails(setDoc(doc(ann, "proxies", "2027-01-10_x"), {
+  meeting: "2027-01-10", lot: LOT, ownerName: "Ann", holder: { kind: "secretary", name: "Secretary" }, type: "general", method: "electronic", consent: true, ownerLinked: true, signerUid: "ann", signerEmail: "ann@example.com", signedAt: serverTimestamp() })))
+await t("board lists members", assertSucceeds(getDocs(collection(todd, "members"))))
+await t("board approves with lot", assertSucceeds(updateDoc(doc(todd, "members", "ann"), { status: "approved", lots: [LOT], decidedBy: "Todd@Example.com", decidedAt: serverTimestamp() })))
+await t("board can't decline while keeping lots", assertFails(updateDoc(doc(todd, "members", "ann"), { status: "declined", lots: [LOT], decidedBy: "Todd@Example.com", decidedAt: serverTimestamp() })))
+
+const eproxy = (lot, id) => setDoc(doc(ann, "proxies", id), {
+  meeting: "2027-01-10", lot, ownerName: "Ann", holder: { kind: "secretary", name: "Secretary" }, type: "general", method: "electronic", consent: true, ownerLinked: true, signerUid: "ann", signerEmail: "ann@example.com", signedAt: serverTimestamp() })
+await t("linked owner files e-proxy for own lot", assertSucceeds(eproxy(LOT, "2027-01-10_a")))
+await t("linked owner can't file for another lot", assertFails(eproxy(LOT2, "2027-01-10_b")))
+await t("ann can't confirm", assertFails(updateDoc(doc(ann, "proxies", "2027-01-10_a"), { confirmed: { at: serverTimestamp(), by: "x" } })))
+await t("ann revokes own proxy", assertSucceeds(updateDoc(doc(ann, "proxies", "2027-01-10_a"), { revoked: { at: serverTimestamp(), by: "owner" } })))
+const paper = (db, lot, id) => setDoc(doc(db, "proxies", id), {
+  meeting: "2027-01-10", lot, ownerName: "Sam", holder: { kind: "secretary", name: "Secretary" }, type: "general", method: "paper", witness: "W", datedOn: "2027-01-01", signedAt: serverTimestamp() })
+await t("non-board can't record paper proxy", assertFails(paper(ann, LOT2, "2027-01-10_c")))
+await t("anon can't record paper proxy", assertFails(paper(anon, LOT2, "2027-01-10_c")))
+await t("board records paper proxy", assertSucceeds(paper(todd, LOT2, "2027-01-10_c")))
+await t("anon can't revoke", assertFails(updateDoc(doc(anon, "proxies", "2027-01-10_c"), { revoked: { at: serverTimestamp(), by: "x" } })))
+await t("anyone reads proxies", assertSucceeds(getDocs(collection(anon, "proxies"))))
+
+// Standing
+await t("non-board can't mark past due", assertFails(setDoc(doc(ann, "lotStanding", LOT), { pastDue: false, updatedBy: "ann@example.com", updatedAt: serverTimestamp() })))
+await t("board marks lot past due", assertSucceeds(setDoc(doc(todd, "lotStanding", LOT), { pastDue: true, updatedBy: "Todd@Example.com", updatedAt: serverTimestamp() })))
+await t("owner reads own lot standing", assertSucceeds(getDoc(doc(ann, "lotStanding", LOT))))
+await t("owner can't read neighbor standing", assertFails(getDoc(doc(ann, "lotStanding", LOT2))))
+await t("anon can't read standing", assertFails(getDoc(doc(anon, "lotStanding", LOT))))
+await t("past-due owner can't refile e-proxy", assertFails(eproxy(LOT, "2027-01-10_a")))
+await t("board can't record paper proxy for past-due lot", assertFails(paper(todd, LOT, "2027-01-10_d")))
+await t("board clears past due", assertSucceeds(setDoc(doc(todd, "lotStanding", LOT), { pastDue: false, updatedBy: "Todd@Example.com", updatedAt: serverTimestamp() })))
+await t("owner refiles after standing cleared", assertSucceeds(eproxy(LOT, "2027-01-10_a")))
+
+// Vendors
+const bid = (db, uid, email) => setDoc(doc(db, "projects", "p1", "bids", uid), { company: "Co", contactName: "V", email, price: 100, timeline: "2w", insured: true, submittedAt: serverTimestamp() })
+await t("vendor bids", assertSucceeds(bid(ven, "ven", "ven@example.com")))
+await t("board lists all bids (collection group)", assertSucceeds(getDocs(collectionGroup(todd, "bids"))))
+await t("non-board can't list all bids", assertFails(getDocs(collectionGroup(ann, "bids"))))
+await t("board blocks vendor", assertSucceeds(setDoc(doc(todd, "members", "ven"), { email: "ven@example.com", name: "Co", kind: "vendor", status: "blocked", lots: [], decidedBy: "Todd@Example.com", decidedAt: serverTimestamp() })))
+await t("blocked vendor can't change bid", assertFails(updateDoc(doc(ven, "projects", "p1", "bids", "ven"), { price: 50, updatedAt: serverTimestamp() })))
+await t("board unblocks vendor (delete)", assertSucceeds(deleteDoc(doc(todd, "members", "ven"))))
+await t("unblocked vendor changes bid", assertSucceeds(updateDoc(doc(ven, "projects", "p1", "bids", "ven"), { price: 50, updatedAt: serverTimestamp() })))
+await t("non-board can't read projects", assertFails(getDoc(doc(ann, "projects", "p1"))))
+
+// Board removal and lockout
+await t("bob removes todd", assertSucceeds(deleteDoc(doc(bob, "boardMembers", "todd@example.com"))))
+await t("todd no longer changes settings", assertFails(setDoc(doc(todd, "settings", "board"), { electronicProxies: false }, { merge: true })))
+await t("bob can't remove himself (last one)", assertFails(deleteDoc(doc(bob, "boardMembers", "bob@example.com"))))
+
+console.log(`\n${n - failed}/${n} passed`)
+await env.cleanup()
+process.exit(failed ? 1 : 0)

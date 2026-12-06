@@ -95,6 +95,30 @@
       "plural": "written quotes",
       "definition": "A vendor's quote as a PDF or a link, attached to their bid. Only board members can open it.",
       "icon": "DocumentPdf"
+    },
+    "member": {
+      "singular": "member",
+      "plural": "members",
+      "definition": "Anyone who logs in: a confirmed owner, a vendor or a board member. Managed by the board on the Members page.",
+      "icon": "UserMultiple"
+    },
+    "request": {
+      "singular": "request",
+      "plural": "requests",
+      "definition": "An owner asking the board to confirm they own a lot, so they can sign proxies online.",
+      "icon": "UserFollow"
+    },
+    "board-member": {
+      "singular": "board member",
+      "plural": "board members",
+      "definition": "A director. Sees projects, bids, members and board settings, and records paper proxies.",
+      "icon": "UserAdmin"
+    },
+    "past-due": {
+      "singular": "past due",
+      "plural": "past due",
+      "definition": "A lot whose assessments are more than 30 days late. It can't vote or give a proxy (bylaws 3.1.6).",
+      "icon": "Warning"
     }
   },
   "actions": {
