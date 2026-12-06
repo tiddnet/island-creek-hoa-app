@@ -136,6 +136,8 @@ export function useVendors(titles: Record<string, string>) {
         const byUid = new Map<string, Vendor>()
         for (const d of s.docs) {
           const b = d.data()
+          // A bid the board entered has no vendor login behind it, so there's nobody to list or block.
+          if (b.enteredBy) continue
           const projectId = d.ref.parent.parent?.id ?? ""
           const v = byUid.get(d.id) ?? { uid: d.id, email: b.email, company: b.company, contactName: b.contactName, phone: b.phone, insured: !!b.insured, projects: [] as string[] }
           v.projects.push(projectId)

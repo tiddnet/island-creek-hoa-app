@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import {
-  collection, doc, onSnapshot, query, orderBy, addDoc, setDoc, updateDoc, getDoc, getDocs, deleteField,
+  collection, doc, onSnapshot, query, orderBy, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, deleteField,
   serverTimestamp, writeBatch, Timestamp,
 } from "firebase/firestore"
 import type { User } from "firebase/auth"
@@ -62,7 +62,19 @@ export type BidFields = {
   notes: string
 }
 export type QuoteFile = { id: string; name: string }
-export type Bid = BidFields & { id: string; email: string; submittedAt?: Timestamp; updatedAt?: Timestamp }
+export type Bid = BidFields & {
+  id: string
+  email: string
+  submittedAt?: Timestamp
+  updatedAt?: Timestamp
+  /** Set on a bid a board member entered (it came by email or on paper): who entered it, and the day it was received. */
+  enteredBy?: string
+  receivedOn?: string
+  /** A board member who changed a vendor's bid (for example from an emailed revision). */
+  updatedBy?: string
+}
+/** What a board member enters for a bid that came by email or on paper. */
+export type RecordedBidFields = Omit<BidFields, "email"> & { email: string; receivedOn: string }
 
 const projectRef = (id: string) => doc(db, "projects", id)
 const requestRef = (id: string) => doc(db, "bidRequests", id)
@@ -279,6 +291,18 @@ export async function applyOutcome(p: Project, link: MotionLink, bids: Bid[] | u
 }
 
 /** Sets the vendor's bid. The first save stamps submittedAt; later saves (before the deadline) stamp updatedAt. */
+/** Board only: records a bid that came by email or on paper. Its id starts with "board-" (see firestore.rules). */
+export const recordBid = (projectId: string, by: User, fields: RecordedBidFields, existingId?: string) =>
+  setDoc(
+    doc(bidsRef(projectId), existingId ?? `board-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`),
+    { ...fields, enteredBy: by.email, ...(existingId ? { updatedAt: serverTimestamp() } : { submittedAt: serverTimestamp() }) },
+    { merge: !!existingId },
+  )
+/** Board only: changes a vendor's own bid from an emailed revision. Their email and the day they sent it stay. */
+export const updateVendorBid = (projectId: string, by: User, bidId: string, fields: Omit<RecordedBidFields, "email" | "receivedOn">) =>
+  updateDoc(doc(bidsRef(projectId), bidId), { ...fields, updatedBy: by.email, updatedAt: serverTimestamp() })
+export const deleteRecordedBid = (projectId: string, bidId: string) => deleteDoc(doc(bidsRef(projectId), bidId))
+
 export const submitBid = (projectId: string, user: User, fields: BidFields, existing: boolean) =>
   setDoc(
     doc(bidsRef(projectId), user.uid),
