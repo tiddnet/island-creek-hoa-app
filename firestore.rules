@@ -192,6 +192,8 @@ service cloud.firestore {
             && (!('notes' in d) || str(d, 'notes', 0, 2000))
             && (!('quoteUrl' in d) || d.quoteUrl == '' || d.quoteUrl.matches('https://[^ ]{1,500}'))
             // A PDF the vendor uploaded to the HOA's Drive through the bridge (apps-script/Code.gs).
+            // Several files (for example plaster and tile quotes); quoteFile is the single file older bids have.
+            && (!('quoteFiles' in d) || (d.quoteFiles is list && d.quoteFiles.size() <= 10))
             && (!('quoteFile' in d) || d.quoteFile == null
                 || (d.quoteFile is map && d.quoteFile.keys().hasOnly(['id', 'name'])
                     && str(d.quoteFile, 'id', 1, 200) && str(d.quoteFile, 'name', 1, 200)));
@@ -203,7 +205,7 @@ service cloud.firestore {
         }
         function vendorKeys(d) {
           return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
-                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'notes', 'submittedAt', 'updatedAt', 'updatedBy'])
+                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'quoteFiles', 'notes', 'submittedAt', 'updatedAt', 'updatedBy'])
             && d.keys().hasAll(['company', 'contactName', 'email', 'price', 'submittedAt']);
         }
         // A board member updates a vendor's bid from an emailed revision: new total, new quote, notes. The vendor's
@@ -218,7 +220,7 @@ service cloud.firestore {
         function boardEntered() { return uid.matches('board-[A-Za-z0-9]{6,40}'); }
         function validBoardBid(d) {
           return d.keys().hasOnly(['company', 'contactName', 'email', 'phone', 'license', 'insured', 'insurance',
-                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'notes', 'receivedOn',
+                                   'price', 'timeline', 'quoteUrl', 'quoteFile', 'quoteFiles', 'notes', 'receivedOn',
                                    'enteredBy', 'submittedAt', 'updatedAt'])
             && d.keys().hasAll(['company', 'contactName', 'price', 'enteredBy', 'submittedAt'])
             && d.enteredBy == request.auth.token.email

@@ -8,7 +8,7 @@ or a paid Firebase plan. It runs **as the HOA account** and does three things:
 | `list` | Members (board members and owners the board approved) for *Governing documents*; board members for *Minutes*, *Vendor quotes and proposals* and *Projects* | Lists the files in a library folder |
 | `download` | Members for *Governing documents*; board members for everything else | Returns a file's bytes (Google Docs as PDF). No library file is shared by link |
 | `upload` | Board members | Adds a file (PDF, Word, Excel, JPG or PNG) to any library folder |
-| `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves the vendor's quote file (same kinds) in that project's folder under *Vendor quotes and proposals*, replacing their earlier one |
+| `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves one of the vendor's quote files (same kinds) in that project's folder under *Vendor quotes and proposals* |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar, with all-day events for the notice deadlines (60, 30 and 10 days before) and an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling

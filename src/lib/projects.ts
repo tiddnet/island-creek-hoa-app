@@ -57,11 +57,15 @@ export type BidFields = {
   price: number
   timeline: string
   quoteUrl: string
-  /** A PDF the vendor uploaded, kept in the HOA's Google Drive (see src/lib/bridge.ts). */
+  /** Older bids: the one file uploaded. Newer bids use quoteFiles; read both with quoteFilesOf(). */
   quoteFile: QuoteFile | null
+  /** Quote files uploaded to the HOA's Google Drive (see src/lib/bridge.ts), for example plaster and tile. */
+  quoteFiles: QuoteFile[]
   notes: string
 }
 export type QuoteFile = { id: string; name: string }
+export const quoteFilesOf = (b: { quoteFiles?: QuoteFile[] | null; quoteFile?: QuoteFile | null }): QuoteFile[] =>
+  b.quoteFiles?.length ? b.quoteFiles : b.quoteFile ? [b.quoteFile] : []
 export type Bid = BidFields & {
   id: string
   email: string

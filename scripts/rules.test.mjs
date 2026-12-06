@@ -110,6 +110,8 @@ const bid = (db, uid, email) => setDoc(doc(db, "projects", "p1", "bids", uid), {
 await t("vendor bids", assertSucceeds(bid(ven, "ven", "ven@example.com")))
 const shortBid = (db, uid, email) => setDoc(doc(db, "projects", "p1", "bids", uid), { company: "Co2", contactName: "W", email, price: 200, quoteUrl: "https://example.com/q.pdf", submittedAt: serverTimestamp() })
 await t("vendor bids with just a quote and a total", assertSucceeds(shortBid(bob, "bob", "bob@example.com")))
+await t("vendor bid with several quote files", assertSucceeds(updateDoc(doc(bob, "projects", "p1", "bids", "bob"), { quoteFiles: [{ id: "f1", name: "Co2 - plaster.docx" }, { id: "f2", name: "Co2 - tile.pdf" }], quoteFile: null, updatedAt: serverTimestamp() })))
+await t("no more than 10 quote files", assertFails(updateDoc(doc(bob, "projects", "p1", "bids", "bob"), { quoteFiles: Array.from({ length: 11 }, (_, i) => ({ id: "f" + i, name: "x.pdf" })), updatedAt: serverTimestamp() })))
 await t("board lists all bids (collection group)", assertSucceeds(getDocs(collectionGroup(todd, "bids"))))
 await t("non-board can't list all bids", assertFails(getDocs(collectionGroup(ann, "bids"))))
 await t("board blocks vendor", assertSucceeds(setDoc(doc(todd, "members", "ven"), { email: "ven@example.com", name: "Co", kind: "vendor", status: "blocked", lots: [], decidedBy: "Todd@Example.com", decidedAt: serverTimestamp() })))
