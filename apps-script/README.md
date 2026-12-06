@@ -7,8 +7,8 @@ or a paid Firebase plan. It runs **as the HOA account** and does three things:
 | --- | --- | --- |
 | `list` | Members (board members and owners the board approved) for *Governing documents*; board members for *Minutes*, *Vendor quotes and proposals* and *Projects* | Lists the files in a library folder |
 | `download` | Members for *Governing documents*; board members for everything else | Returns a file's bytes (Google Docs as PDF). No library file is shared by link |
-| `upload` | Board members | Adds a PDF to any library folder |
-| `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves the vendor's quote PDF in that project's folder under *Vendor quotes and proposals*, replacing their earlier one |
+| `upload` | Board members | Adds a file (PDF, Word, Excel, JPG or PNG) to any library folder |
+| `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves the vendor's quote file (same kinds) in that project's folder under *Vendor quotes and proposals*, replacing their earlier one |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar, with all-day events for the notice deadlines (60, 30 and 10 days before) and an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
@@ -21,7 +21,7 @@ The web app URL is public, so the script trusts nothing it is sent:
    caller's own token**, so `firestore.rules` decides who is on the board and who is an approved owner,
    exactly as in the app. The script has no Firebase
    credentials of its own and can't write to Firestore.
-3. It touches only files inside the library folder it created. Uploads must be PDFs (checked by their
+3. It touches only files inside the library folder it created. Uploads must be PDF, Word, Excel, JPG or PNG files (checked by their
    first bytes), at most 10 MB.
 
 Owner data never goes through the bridge.
@@ -46,7 +46,7 @@ Do all of this signed in to the **HOA Google account**.
 4. **Deploy.** Deploy → New deployment → type Web app. Execute as: *Me*. Who has access: *Anyone*.
    Copy the web app URL (it ends in `/exec`).
 5. **Connect the site.** Paste the URL into `BRIDGE_URL` in `src/lib/bridge.ts` and merge. The
-   Library page and bid PDF uploads turn on by themselves.
+   Library page and bid quote uploads turn on by themselves.
 6. **Publish the updated `firestore.rules`** (Firebase Console → Firestore Database → Rules), so bids can
    carry the uploaded quote.
 7. **Share the calendar.** In Google Calendar (as the HOA account), open the Island Creek HOA calendar's

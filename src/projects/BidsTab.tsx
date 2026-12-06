@@ -26,7 +26,7 @@ import {
 } from "@/lib/projects"
 import { toIso, fromIso } from "@/lib/dates"
 import { auth } from "@/lib/auth"
-import { openLibraryFile, uploadToLibrary, pdfProblem, bridgeReady, MAX_PDF_MB, BridgeError } from "@/lib/bridge"
+import { openLibraryFile, uploadToLibrary, pdfProblem, bridgeReady, MAX_PDF_MB, UPLOAD_ACCEPT, UPLOAD_KINDS, BridgeError } from "@/lib/bridge"
 
 const longDate = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
 
@@ -249,7 +249,7 @@ function Comparison({ project, bids }: { project: Project; bids: Bid[] | undefin
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={removing ? `Remove ${removing.company}'s bid?` : "Remove bid?"}
-        description="It leaves the comparison. A quote PDF stays in the Library."
+        description="It leaves the comparison. A quote file stays in the Library."
         confirmLabel="Remove bid"
         danger
         onConfirm={() => removing && deleteRecordedBid(project.id, removing.id)}
@@ -333,8 +333,8 @@ function RecordBid({ project, bid, open, onClose }: { project: Project; bid: Bid
                   variant="button"
                   multiple={false}
                   label="Written quote"
-                  description={`PDF only, up to ${MAX_PDF_MB} MB. Saved in Library, Vendor quotes.`}
-                  accept=".pdf,application/pdf"
+                  description={`${UPLOAD_KINDS}, up to ${MAX_PDF_MB} MB. Saved in Library, Vendor quotes.`}
+                  accept={UPLOAD_ACCEPT}
                   maxSizeMb={MAX_PDF_MB}
                   files={upload ? [upload] : []}
                   onFilesAdded={addPdf}
@@ -389,7 +389,7 @@ function ProposeAward({ project, bid, onClose }: { project: Project; bid: Bid | 
   )
 }
 
-/** A quote PDF kept in the HOA's Google Drive. It opens through the bridge, which checks the board login. */
+/** A quote file kept in the HOA's Google Drive. It opens through the bridge, which checks the board login. */
 function QuoteFileLink({ file }: { file: QuoteFile }) {
   const [state, setState] = useState<"idle" | "opening" | "failed">("idle")
   const user = auth.currentUser
@@ -404,7 +404,7 @@ function QuoteFileLink({ file }: { file: QuoteFile }) {
           openLibraryFile(file.id, user).then(() => setState("idle"), () => setState("failed"))
         }}
       >
-        Open PDF
+        {/\.pdf$/i.test(file.name) ? "Open PDF" : /\.(jpe?g|png)$/i.test(file.name) ? "Open photo" : "Download quote"}
       </Link>
       {state === "opening" && <InlineLoading description="Opening" />}
       {state === "failed" && <InlineLoading status="error" description="Couldn't open" />}

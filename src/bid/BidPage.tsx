@@ -17,7 +17,7 @@ import { EmailLogin } from "@/shared/EmailLogin"
 import { useUser, logOut } from "@/lib/auth"
 import { useBidRequest, useMyBid, submitBid, money, type BidFields, type BidRequest, type Bid, type QuoteFile } from "@/lib/projects"
 import type { User } from "firebase/auth"
-import { bridgeReady, uploadBidQuote, pdfProblem, MAX_PDF_MB, BridgeError } from "@/lib/bridge"
+import { bridgeReady, uploadBidQuote, pdfProblem, MAX_PDF_MB, UPLOAD_ACCEPT, UPLOAD_KINDS, BridgeError } from "@/lib/bridge"
 
 const projectId = new URLSearchParams(location.search).get("p")
 const when = (d: Date) => d.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
@@ -179,7 +179,7 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
           <TextInput label="Phone" optional type="tel" autoComplete="tel" maxLength={40} value={f.phone} onChange={(e) => set("phone")(e.target.value)} />
           <NumberInput label="Total price" unit="USD" min={0} step={100} value={price} onValueChange={setPrice} helperText="The total from your quote, for the whole scope." />
         </div>
-        <Text tone="muted">Attach your written quote as a PDF or a link. The details go in the quote: what's included, timeline, license and insurance.</Text>
+        <Text tone="muted">Attach your written quote as a file or a link. The details go in the quote: what's included, timeline, license and insurance.</Text>
         {bridgeReady && (
           <QuotePdf
             user={user}
@@ -214,8 +214,8 @@ function BidForm({ user, bid }: { user: User; bid: Bid | null }) {
 }
 
 /**
- * The vendor's written quote as a PDF. It uploads as soon as it's picked, straight to the HOA's Google Drive,
- * and is attached to the bid when the bid is sent. Picking another PDF replaces it.
+ * The vendor's written quote as a file (PDF, Word, Excel or a photo). It uploads as soon as it's picked, straight to the HOA's Google Drive,
+ * and is attached to the bid when the bid is sent. Picking another file replaces it.
  */
 function QuotePdf({ user, company, file, onChange, onBusy }: {
   user: User
@@ -256,8 +256,8 @@ function QuotePdf({ user, company, file, onChange, onBusy }: {
       variant="button"
       multiple={false}
       label="Written quote"
-      description={`One PDF, up to ${MAX_PDF_MB} MB. Only the HOA board can open it.`}
-      accept=".pdf,application/pdf"
+      description={`One ${UPLOAD_KINDS} file, up to ${MAX_PDF_MB} MB. Only the HOA board can open it.`}
+      accept={UPLOAD_ACCEPT}
       maxSizeMb={MAX_PDF_MB}
       files={shown}
       onFilesAdded={add}
