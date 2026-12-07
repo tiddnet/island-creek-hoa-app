@@ -675,7 +675,8 @@ function removeContractor(req) {
  * tax parcels (the same GeoServer WFS that scripts/seed_roster.py's source data comes from, no login, no fee) and
  * updates `owner` and `verifiedOn` on each roster/{lot} doc. It never adds or removes a lot and never changes the
  * address, house name or order: those still come from scripts/seed_roster.py. When an owner changes, a lot is missing
- * or the county adds one, it emails the HOA account so the board can link the new owner on the Members page.
+ * or the county adds one, it emails the HOA account so the board can link the new owner on the Members page. When an
+ * owner changes, it also deletes the contact info anyone shared in the directory for that lot (contacts/{uid}).
  *
  * This is the one place the script writes to Firestore. It does so as the HOA account (ScriptApp.getOAuthToken()), so
  * the HOA account must be Owner or Editor of the Firebase project (README step 1). It runs only from the trigger or
@@ -725,6 +726,7 @@ function rosterUpdate(write) {
   }
   const roster = rosterDocs()
   const changes = []
+  const changedLots = []
   const missing = []
   const lines = []
   Object.keys(roster).forEach(function (slug) {
@@ -734,15 +736,23 @@ function rosterUpdate(write) {
       missing.push(doc.address)
       return
     }
-    if (found.owner !== doc.owner) changes.push(doc.address + ': ' + (doc.owner || '(none)') + ' -> ' + found.owner)
+    if (found.owner !== doc.owner) {
+      changes.push(doc.address + ': ' + (doc.owner || '(none)') + ' -> ' + found.owner)
+      changedLots.push(doc.address)
+    }
     if (write) rosterPatch(slug, { owner: found.owner, verifiedOn: today })
   })
+  // Contact info owners shared in the directory doesn't outlive a change of owner, whatever the change (a sale, or a
+  // move into or out of the owner's own LLC): it's deleted, and an owner who still owns the lot shares it again.
+  const cleared = changedLots.length ? contactsOn(changedLots) : []
+  if (write) cleared.forEach(function (c) { rosterRequest('contacts/' + encodeURIComponent(c.uid), { method: 'delete' }) })
   const added = Object.keys(county.lots).filter(function (slug) { return !roster[slug] }).map(function (slug) { return county.lots[slug].address })
 
   const checked = Object.keys(roster).length - missing.length
   lines.push((write ? 'Checked ' : 'Would check ') + checked + ' lots against Dare County (' + county.layer + ') on ' + today + '.')
   lines.push(changes.length ? '\nOwner changes' + (write ? '' : ' it would make') + ':\n  ' + changes.join('\n  ') : '\nNo owner changes.')
-  if (changes.length) lines.push('\nLink the new owners on the site\'s Members page when they ask to join, and remove the old owners\' links.')
+  if (cleared.length) lines.push('\nShared contact info ' + (write ? 'removed' : 'it would remove') + ' from the directory (they can share it again if they still own the lot):\n  ' + cleared.map(function (c) { return c.name + ' (' + c.lots.join(', ') + ')' }).join('\n  '))
+  if (changes.length) lines.push('\nLink the new owners on the site\'s Members page when they ask to join. If an old owner sold, unlink them there. If the lot only moved into or out of their own LLC or trust, leave them linked.')
   if (missing.length) lines.push('\nNot found at the county, left as they were:\n  ' + missing.join('\n  '))
   if (added.length) lines.push('\nAt the county but not on the roster (add them with scripts/seed_roster.py):\n  ' + added.join('\n  '))
   if (county.layer !== COUNTY_LAYER_PREFIX + '24') lines.push('\nThe county now publishes ' + county.layer + '.')
@@ -751,7 +761,7 @@ function rosterUpdate(write) {
     notify: changes.length > 0 || problems > 0,
     subject: changes.length ? changes.length + ' owner change' + (changes.length > 1 ? 's' : '') : (problems ? 'lots need a look' : 'no changes'),
     summary: lines.join('\n'),
-    changes: changes, missing: missing, added: added, layer: county.layer,
+    changes: changes, missing: missing, added: added, layer: county.layer, cleared: cleared,
   }
 }
 
@@ -826,6 +836,24 @@ function rosterDocs() {
       owner: f.owner && f.owner.stringValue || '',
     }
   })
+  return out
+}
+
+/** Shared contact info (contacts/{uid}) on any of these lots: [{ uid, name, lots }]. */
+function contactsOn(addresses) {
+  const out = []
+  let pageToken = ''
+  do {
+    const page = rosterRequest('contacts?pageSize=300' + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''))
+    ;(page.documents || []).forEach(function (d) {
+      const f = d.fields || {}
+      const lots = ((f.lots && f.lots.arrayValue && f.lots.arrayValue.values) || []).map(function (v) { return v.stringValue })
+      if (lots.some(function (l) { return addresses.indexOf(l) >= 0 })) {
+        out.push({ uid: d.name.split('/').pop(), name: f.name && f.name.stringValue || '', lots: lots })
+      }
+    })
+    pageToken = page.nextPageToken || ''
+  } while (pageToken)
   return out
 }
 

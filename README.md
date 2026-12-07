@@ -85,6 +85,14 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
   declines. Only linked owners can sign a proxy online, so it counts as filed with the
   Secretary. A vendor the board blocks gets one too (`status: blocked`), which stops
   their bids.
+- **`contacts/{uid}`** — contact info an owner chose to share with other owners in the
+  directory: `name`, `lots` (always the lots they're linked to), and optional `phone`,
+  `email`, `note`. Only that owner writes or removes it. Board members and confirmed owners
+  read it; the property manager, maintenance, rental companies and vendors can't. It's
+  deleted when the weekly roster refresh sees a new owner for one of its lots (any change,
+  a sale or an LLC move alike; the owner can share again), and in the same write when the
+  board unlinks, declines or blocks the person (the rules refuse a change that would leave
+  it behind).
 - **`lotStanding/{address}`** — `pastDue: true` when a lot's assessments are more than
   30 days late (bylaws 3.1.6): no proxy for that lot, and a board member's roll call
   won't take its vote. Readable only by the board and that lot's linked owners.
@@ -111,6 +119,7 @@ protected, by `firestore.rules` and the Apps Script bridge.
 | Home page | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | A bid page they were sent, their own bid | | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Directory, governing documents | | | | ✓ | ✓ | ✓ |
+| Owners' shared contact info in the directory | | | | ✓ (share own) | | ✓ |
 | Roll call, proxies | | | | ✓ | view only | ✓ |
 | Sign a proxy online, vote, count toward quorum | | | | ✓ (own lot, not past due) | | |
 | Record a paper proxy, confirm or revoke any proxy | | | | revoke own | | ✓ |

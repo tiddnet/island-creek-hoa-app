@@ -5,6 +5,7 @@ import {
 import type { User } from "firebase/auth"
 import { db } from "@/lib/firebase"
 import { emailKey } from "@/lib/projects"
+import { newBatch, dropContact, followLots } from "@/lib/contacts"
 
 /**
  * Members: who can do what, managed by the board on the Members page (see firestore.rules).
@@ -85,15 +86,33 @@ export function useMembers() {
 
 const decision = (by: User, status: MemberStatus, lots: string[]) => ({ status, lots, decidedBy: by.email, decidedAt: serverTimestamp() })
 
-/** Approve as the owner of these lots, or change which lots a member is linked to. */
-export const linkLots = (by: User, uid: string, lots: string[]) => updateDoc(doc(db, "members", uid), decision(by, "approved", lots))
-export const decline = (by: User, uid: string) => updateDoc(doc(db, "members", uid), decision(by, "declined", []))
+/**
+ * Approve as the owner of these lots, or change which lots a member is linked to. Contact info they shared moves with
+ * their lots (contacts.ts), so it keeps showing while they still own a lot here.
+ */
+export async function linkLots(by: User, uid: string, lots: string[]) {
+  const batch = newBatch()
+  batch.update(doc(db, "members", uid), decision(by, "approved", lots))
+  await followLots(batch, uid, lots)
+  return batch.commit()
+}
+
+/** Declines a request, or unlinks an owner who sold. Any contact info they shared is deleted in the same write. */
+export function decline(by: User, uid: string) {
+  const batch = newBatch()
+  batch.update(doc(db, "members", uid), decision(by, "declined", []))
+  dropContact(batch, uid)
+  return batch.commit()
+}
 
 /** Blocks a vendor from sending or changing bids. Works whether or not they have a member record. */
-export const blockVendor = (by: User, v: Vendor, existing: Member | undefined) =>
-  existing
-    ? updateDoc(doc(db, "members", v.uid), decision(by, "blocked", []))
-    : setDoc(doc(db, "members", v.uid), { email: v.email, name: v.company, kind: "vendor", ...decision(by, "blocked", []) })
+export function blockVendor(by: User, v: Vendor, existing: Member | undefined) {
+  if (!existing) return setDoc(doc(db, "members", v.uid), { email: v.email, name: v.company, kind: "vendor", ...decision(by, "blocked", []) })
+  const batch = newBatch()
+  batch.update(doc(db, "members", v.uid), decision(by, "blocked", []))
+  dropContact(batch, v.uid)
+  return batch.commit()
+}
 /** Unblocking a vendor removes the record the block made; a member who asked for access goes back to pending review. */
 export const unblock = (m: Member) => (m.kind === "vendor" ? deleteDoc(doc(db, "members", m.id)) : updateDoc(doc(db, "members", m.id), { status: "declined" }))
 

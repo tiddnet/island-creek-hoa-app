@@ -12,7 +12,7 @@ or a paid Firebase plan. It runs **as the HOA account** and does these things:
 | `contractors` | Members, maintenance and rental companies (the logins the board adds on Members → Board) | Lists the contractors in the **Contractor contacts** sheet, with their phone numbers |
 | `saveContractor`, `removeContractor` | Board members and the property manager | Adds, changes or removes a row in the **Contractor contacts** sheet |
 | `shareCalendar` | Members (board members and owners the board approved) | Shares the **Island Creek HOA** calendar (see all event details, no changes) with the caller's login email, so they can add it in Google Calendar. Google Calendar won't subscribe to another Google calendar's secret address |
-| `refreshRoster` (weekly trigger, not a web app action) | Nobody: runs on its own, Mondays about 4 AM | Reads the lots' owners from Dare County's public tax parcels and updates `owner` and `verifiedOn` on each `roster` doc. Emails the HOA account when an owner changes or a lot needs a look. See *Weekly roster refresh* below |
+| `refreshRoster` (weekly trigger, not a web app action) | Nobody: runs on its own, Mondays about 4 AM | Reads the lots' owners from Dare County's public tax parcels and updates `owner` and `verifiedOn` on each `roster` doc. Emails the HOA account when an owner changes or a lot needs a look. Deletes contact info shared for a lot whose owner changed. See *Weekly roster refresh* below |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar (the one owners subscribe to), and all-day events for the notice deadlines (60, 30 and 10 days before) on the **Island Creek HOA board deadlines** calendar, with an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
@@ -75,6 +75,9 @@ lot already on the roster it sets `owner` from the county record and `verifiedOn
 a lot and never changes the address, house name or order: run `scripts/seed_roster.py` for those. It emails the HOA
 account when an owner changed (so the board can link the new owner on the Members page), when a lot is missing at the
 county or the county has a lot the roster doesn't, and when the county doesn't answer (it tries again the next week).
+When an owner changes, it also deletes any contact info shared in the directory for that lot (`contacts`), whether the
+lot was sold or only moved into or out of the owner's own LLC; the email names whose was removed, and an owner who
+still owns the lot can share it again.
 
 To turn it on:
 

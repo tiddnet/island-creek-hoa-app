@@ -78,6 +78,15 @@ seed("100-island-creek-dr", { address: "100 Island Creek Dr", owner: "Smith, Ann
 seed("102-island-creek-dr", { address: "102 Island Creek Dr", owner: "Old Owner, Pat", house: null, order: 1, verifiedOn: "2026-12-01" })
 seed("104-island-creek-ct", { address: "104 Island Creek Ct", owner: "O'Brien, D'Arcy & Mcdonald, 3Rd Jo", house: null, order: 2, verifiedOn: "2026-12-01" })
 seed("108-island-creek-ct", { address: "108 Island Creek Ct", owner: "Gone, Lot", house: null, order: 3, verifiedOn: "2026-12-01" })
+// Contact info owners shared in the directory: on the lot whose owner changes, on an unchanged lot, and on both.
+const share = (uid, name, lots) => http("patch", `${DOCS}/contacts/${uid}`, {
+  headers: admin,
+  body: JSON.stringify({ fields: { name: { stringValue: name }, lots: { arrayValue: { values: lots.map((l) => ({ stringValue: l })) } }, phone: { stringValue: "252-555-0100" } } }),
+})
+share("pat", "Pat Old", ["102 Island Creek Dr"])
+share("ann", "Ann Smith", ["100 Island Creek Dr"])
+share("sam", "Sam Both", ["100 Island Creek Dr", "102 Island Creek Dr"])
+const hasContact = (uid) => http("get", `${DOCS}/contacts/${uid}`, { headers: admin }).code === 200
 const get = (slug) => JSON.parse(http("get", `${DOCS}/roster/${slug}`, { headers: admin }).text).fields
 const today = new Date().toISOString().slice(0, 10)
 
@@ -88,6 +97,7 @@ t("slug matches seed_roster.py", api.rosterSlug("104 Island Creek Ct") === "104-
 const p = api.previewRosterUpdate()
 t("preview finds the one owner change", p.changes.length === 1 && p.changes[0].startsWith("102 Island Creek Dr: Old Owner, Pat -> New Buyer Llc"))
 t("preview writes nothing", get("102-island-creek-dr").owner.stringValue === "Old Owner, Pat")
+t("preview lists the contact info it would remove, removes nothing", p.cleared.length === 2 && hasContact("pat") && hasContact("sam"))
 t("uses the newest tax layer", p.layer === "Production:tax_polygons24" && county.lastUrl.includes("tax_polygons24"))
 
 // The real run
@@ -101,6 +111,9 @@ t("Python-titled owner reads as unchanged", !r.changes.some((c) => c.startsWith(
 t("lot missing at county is left alone", r.missing.includes("108 Island Creek Ct") && get("108-island-creek-ct").verifiedOn.stringValue === "2026-12-01")
 t("new county lot is reported, not added", r.added.includes("106 Island Creek Ct") && http("get", `${DOCS}/roster/106-island-creek-ct`, { headers: admin }).code === 404)
 t("HOA common area and other streets ignored", !r.added.some((x) => /^0 |Weakfish/.test(x)))
+t("owner change removes contact info shared on that lot", !hasContact("pat") && !hasContact("sam"))
+t("contact info on unchanged lots stays", hasContact("ann"))
+t("email names the removed contact info", /Pat Old \(102 Island Creek Dr\)/.test(mail[0].body) && /LLC/.test(mail[0].body))
 t("emails the HOA account about the change", mail.length === 1 && mail[0].to === "hoa@example.com" && /1 owner change/.test(mail[0].subject) && /New Buyer Llc/.test(mail[0].body))
 
 // Second run: nothing new, but the missing/added lots still need a look

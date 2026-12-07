@@ -7,6 +7,7 @@ rules_version = '2';
 //   - The directory, roll call, meetings, proxies and board settings are for members: board members
 //     (boardMembers/{email}) and owners the board has approved on the Members page (members/{uid}).
 //   - Projects, bids, members and lot standing are for board members.
+//   - Contact info owners chose to share (contacts) is for board members and confirmed owners.
 //   - The pool and marina code (poolCodes) is for members and rental companies; the board, the property
 //     manager and maintenance change it, and each change is logged (codeLog).
 //   - A bid page (bidRequests) is for anyone logged in with a verified email, so a vendor the board sends
@@ -207,7 +208,14 @@ service cloud.firestore {
           && d.lots is list && d.lots.size() <= 4
           && (d.status == 'approved' || d.lots.size() == 0)
           && d.decidedBy == request.auth.token.email
-          && d.decidedAt == request.time;
+          && d.decidedAt == request.time
+          && contactFollows(d);
+      }
+      // Contact info the person shared (contacts/{uid}) goes with their lots: deleted in the same write when the board
+      // unlinks, declines or blocks them, and kept on exactly their linked lots when the board changes lots.
+      function contactFollows(d) {
+        let c = /databases/$(database)/documents/contacts/$(uid);
+        return !existsAfter(c) || (d.status == 'approved' && getAfter(c).data.lots == d.lots);
       }
       allow get: if own() || isStaff();
       allow list: if isStaff();
@@ -226,7 +234,34 @@ service cloud.firestore {
                     || (isBoard()
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lots', 'decidedBy', 'decidedAt'])
                         && validDecision(request.resource.data));
-      allow delete: if isBoard();
+      allow delete: if isBoard() && !existsAfter(/databases/$(database)/documents/contacts/$(uid));
+    }
+
+    // Contact info an owner chose to share with other owners (document id = their login id). Optional; only they
+    // write or remove it. It belongs to the person, not to the lot or the county's owner name, so it survives a change
+    // that is only in the form of ownership (a lot moved into or out of the owner's own LLC: the board leaves them
+    // linked) and goes when the board unlinks them after a sale (members/{uid} contactFollows above). Read by board
+    // members and confirmed owners only: never the property manager, maintenance, rental companies or vendors.
+    match /contacts/{uid} {
+      function linkedLots() {
+        return getAfter(/databases/$(database)/documents/members/$(uid)).data.get('lots', []);
+      }
+      function validContact(d) {
+        return d.keys().hasOnly(['name', 'lots', 'phone', 'email', 'note', 'updatedAt'])
+          && str(d, 'name', 1, 120)
+          && d.lots is list && d.lots.size() > 0 && d.lots == linkedLots()
+          && (!('phone' in d) || str(d, 'phone', 1, 40))
+          && (!('email' in d) || (str(d, 'email', 3, 200) && d.email.matches('[^@ ]+@[^@ ]+[.][^@ ]+')))
+          && (!('note' in d) || str(d, 'note', 1, 300))
+          && d.updatedAt == request.time;
+      }
+      allow read: if isBoard() || isOwner();
+      allow create, update: if (request.auth != null && request.auth.uid == uid && isOwner()
+                                && validContact(request.resource.data))
+                            // The board's "Change lots" moves it to the person's new lots, nothing else.
+                            || (isBoard() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lots'])
+                                && request.resource.data.lots == linkedLots());
+      allow delete: if (request.auth != null && request.auth.uid == uid) || isBoard();
     }
 
     // Assessment standing per lot (document id = the lot's address). Board only, plus the lot's own

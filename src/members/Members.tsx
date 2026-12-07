@@ -232,7 +232,7 @@ function Owners({ user, members, lots }: { user: User; members: Member[]; lots: 
         open={unlinking !== null}
         onOpenChange={(o) => !o && setUnlinking(null)}
         title={`Unlink ${unlinking?.name ?? ""}?`}
-        description="Do this when they sell the lot. They can't file electronic proxies until you confirm them again. Proxies already filed stay filed."
+        description="Do this when they sell the lot. If it only moved into or out of their own LLC or trust, keep them linked. They can't file electronic proxies until you confirm them again, and any contact info they shared in the directory is removed. Proxies already filed stay filed."
         confirmLabel="Unlink owner"
         danger
         onConfirm={() => unlinking && decline(user, unlinking.id)}

@@ -90,6 +90,12 @@
       "definition": "The HOA's files (bylaws and rules, minutes, project files), kept in the HOA Google account's Drive.",
       "icon": "Folder"
     },
+    "contact-info": {
+      "singular": "contact info",
+      "plural": "contact info",
+      "definition": "Phone, email or a note an owner chose to share with other owners in the directory. Removed when county records show a new owner for the lot, or when the board unlinks them.",
+      "icon": "Phone"
+    },
     "quote": {
       "singular": "written quote",
       "plural": "written quotes",
