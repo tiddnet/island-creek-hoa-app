@@ -80,7 +80,7 @@ To turn it on:
 
 1. Check that the HOA account is Owner or Editor of the Firebase project (step 1 above). The refresh writes as the HOA
    account, so without it Firestore refuses.
-2. Paste the new `Code.gs` **and** `appsscript.json` (they add the Firestore, triggers and send-email permissions).
+2. Paste the new `Code.gs` **and** `appsscript.json` (they add the Firestore, triggers, send-email and "see your email address" permissions; the last one tells the script where to send its email).
 3. Choose `previewRosterUpdate` and press Run. Approve the new permissions. The log lists what it would change and
    writes nothing. If it says Firestore refused the HOA account, go back to step 1.
 4. Choose `setup` and press Run. Besides its usual checks it adds the weekly trigger (Triggers, the clock icon,
