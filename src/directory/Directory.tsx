@@ -1,10 +1,15 @@
 import { useMemo, useState } from "react"
+import type { User } from "firebase/auth"
 import { PageHeader } from "@/components/vita/page-header"
 import { Container, Stack, Inline } from "@/components/vita/layout"
 import { MenuButton } from "@/components/vita/menu-button"
 import { MenuItem, MenuSeparator } from "@/components/vita/menu"
 import { Copy, Launch } from "@/components/vita/icons"
-import { Text, } from "@/components/vita/text"
+import { Text } from "@/components/vita/text"
+import { Link } from "@/components/vita/link"
+import { Button, ButtonSet } from "@/components/vita/button"
+import { TextInput, TextArea } from "@/components/vita/text-input"
+import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction, ConfirmModal } from "@/components/vita/modal"
 import { DataTable, type DataTableColumn } from "@/components/vita/data-table"
 import { Search } from "@/components/vita/search"
 import { HelperText } from "@/components/vita/helper-text"
@@ -15,10 +20,30 @@ import { SiteNav } from "@/shared/SiteNav"
 import { useSettings, calendarAddLinks } from "@/lib/settings"
 import { useUser } from "@/lib/auth"
 import { bridgeReady, shareCalendar, BridgeError } from "@/lib/bridge"
+import { useContacts, saveContact, removeContact, type Contact } from "@/lib/contacts"
+import { useMyMember } from "@/lib/members"
+import { useAccess } from "@/shared/SiteGate"
 
-type Row = Lot & { id: string }
+type Row = Lot & { id: string; contacts: Contact[] }
 
 const Wrap = ({ children }: { children: string }) => <span className="block whitespace-normal break-words">{children}</span>
+
+/** One owner's shared contact info in the directory: name, then phone and email as links, then their note. */
+function ContactCell({ contacts }: { contacts: Contact[] }) {
+  if (contacts.length === 0) return <Text tone="muted">—</Text>
+  return (
+    <Stack gap="sm">
+      {contacts.map((c) => (
+        <Stack key={c.uid} gap="3xs">
+          <Wrap>{c.name}</Wrap>
+          {c.phone && <Link size="sm" href={`tel:${c.phone.replace(/[^0-9+]/g, "")}`}>{c.phone}</Link>}
+          {c.email && <Link size="sm" href={`mailto:${c.email}`}>{c.email}</Link>}
+          {c.note && <Text variant="footnote" tone="muted" className="whitespace-normal break-words">{c.note}</Text>}
+        </Stack>
+      ))}
+    </Stack>
+  )
+}
 
 const columns: DataTableColumn<Row>[] = [
   { key: "address", header: "Address", sortable: true, sortValue: (r) => r.order },
@@ -26,6 +51,7 @@ const columns: DataTableColumn<Row>[] = [
   { key: "owner", header: "Owner", sortable: true, cell: (r) => <Wrap>{r.owner}</Wrap> },
   { key: "house", header: "House", sortable: true, cell: (r) => <Wrap>{r.house || "—"}</Wrap>, sortValue: (r) => r.house ?? "" },
 ]
+const contactColumn: DataTableColumn<Row> = { key: "contacts", header: "Contact info", cell: (r) => <ContactCell contacts={r.contacts} /> }
 
 function formatDay(d: string) {
   const [y, m, day] = d.split("-").map(Number)
@@ -34,13 +60,18 @@ function formatDay(d: string) {
 
 export function Directory() {
   const { lots, error } = useRoster()
+  const access = useAccess()
+  // Board members and confirmed owners see the contact info owners shared; firestore.rules (contacts) says the same.
+  const seesContacts = !!access && (access.board || access.owner)
+  const { contacts } = useContacts(seesContacts)
   const [q, setQ] = useState("")
 
   const rows: Row[] = useMemo(() => {
-    const all = (lots ?? []).map((l) => ({ ...l, id: l.address }))
+    const all = (lots ?? []).map((l) => ({ ...l, id: l.address, contacts: (contacts ?? []).filter((c) => c.lots.includes(l.address)) }))
     const needle = q.trim().toLowerCase()
-    return needle ? all.filter((r) => [r.address, r.owner, r.house ?? ""].some((v) => v.toLowerCase().includes(needle))) : all
-  }, [lots, q])
+    const text = (r: Row) => [r.address, r.owner, r.house ?? "", ...r.contacts.flatMap((c) => [c.name, c.phone ?? "", c.email ?? ""])]
+    return needle ? all.filter((r) => text(r).some((v) => v.toLowerCase().includes(needle))) : all
+  }, [lots, contacts, q])
 
   const verified = lots ? verifiedDate(lots) : null
 
@@ -60,6 +91,7 @@ export function Directory() {
           ) : (
             <>
               <AddCalendar />
+              {access?.owner && <MyContact user={access.user} mine={contacts?.find((c) => c.uid === access.user.uid)} />}
               <HelperText>
                 {verified
                   ? `Lot list verified against Dare County records on ${formatDay(verified)}.`
@@ -67,9 +99,9 @@ export function Directory() {
               </HelperText>
               <DataTable
                 label="Lots"
-                columns={columns}
+                columns={seesContacts ? [...columns, contactColumn] : columns}
                 rows={rows}
-                toolbar={<Search label="Search lots" placeholder="Search address, owner or house" value={q} onValueChange={setQ} />}
+                toolbar={<Search label="Search lots" placeholder={seesContacts ? "Search address, owner, house or contact" : "Search address, owner or house"} value={q} onValueChange={setQ} />}
                 emptyState={<Text tone="muted">{lots.length === 0 ? "No lots yet." : "No lots match that search."}</Text>}
               />
               <Text variant="footnote" tone="muted">
@@ -81,6 +113,124 @@ export function Directory() {
         </Stack>
       </Container>
     </>
+  )
+}
+
+/**
+ * An owner's own contact info in the directory: share it, change it, or remove it. It's shown on the lots they're
+ * linked to, to board members and confirmed owners only. It's removed when the county shows a new owner for one of
+ * their lots, or when the board unlinks them (contacts.ts).
+ */
+function MyContact({ user, mine }: { user: User; mine: Contact | undefined }) {
+  const { member } = useMyMember(user)
+  const [editing, setEditing] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const lots = member?.lots ?? []
+  if (lots.length === 0) return null
+  const shared = mine ? [mine.phone, mine.email].filter(Boolean).join(" · ") || mine.note || mine.name : ""
+  return (
+    <Stack gap="sm">
+      <Inline gap="md" wrap>
+        <Text>{mine ? `You're sharing your contact info: ${shared}.` : "Share your phone or email with other owners, if you'd like."}</Text>
+        {mine ? (
+          <ButtonSet>
+            <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>Edit contact info</Button>
+            <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(true)}>Remove</Button>
+          </ButtonSet>
+        ) : (
+          <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>Share contact info</Button>
+        )}
+      </Inline>
+      <Text variant="footnote" tone="muted">
+        Only board members and confirmed owners see it, never vendors or rental companies. It's removed when county records
+        show a new owner for your lot, or when you're no longer linked to it. You can share it again any time.
+      </Text>
+      <EditContact user={user} lots={lots} mine={mine} fallbackName={member?.name ?? ""} open={editing} onOpenChange={setEditing} />
+      <ConfirmModal
+        open={removing}
+        onOpenChange={setRemoving}
+        title="Remove your contact info?"
+        description="Other owners won't see it in the directory anymore. You can share it again any time."
+        confirmLabel="Remove contact info"
+        danger
+        onConfirm={async () => {
+          await removeContact(user.uid)
+          toast({ kind: "success", title: "Contact info removed" })
+        }}
+      />
+    </Stack>
+  )
+}
+
+function EditContact({ user, lots, mine, fallbackName, open, onOpenChange }: {
+  user: User; lots: string[]; mine: Contact | undefined; fallbackName: string; open: boolean; onOpenChange: (o: boolean) => void
+}) {
+  const [name, setName] = useState("")
+  const [phone, setPhone] = useState("")
+  const [email, setEmail] = useState("")
+  const [note, setNote] = useState("")
+  const [wasOpen, setWasOpen] = useState(false)
+  // Start from what they share now (or their name and login email) each time it opens.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setName(mine?.name ?? fallbackName)
+      setPhone(mine?.phone ?? "")
+      setEmail(mine?.email ?? (mine ? "" : user.email ?? ""))
+      setNote(mine?.note ?? "")
+    }
+  }
+  const emailOk = !email.trim() || /^[^@ ]+@[^@ ]+\.[^@ ]+$/.test(email.trim())
+  const ready = name.trim().length > 0 && emailOk && !!(phone.trim() || email.trim() || note.trim())
+  return (
+    <Modal open={open} onOpenChange={onOpenChange}>
+      <ModalContent>
+        <ModalHeader
+          title={mine ? "Edit your contact info" : "Share your contact info"}
+          description={`Shown with ${lots.join(", ")} in the directory. Leave out anything you'd rather not share.`}
+        />
+        <ModalBody>
+          <Stack gap="md">
+            <TextInput label="Name" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextInput label="Phone" optional type="tel" autoComplete="tel" maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <TextInput
+                label="Email"
+                optional
+                type="email"
+                autoComplete="email"
+                maxLength={200}
+                value={email}
+                invalid={!emailOk}
+                invalidText="Enter an email address like name@example.com."
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <TextArea
+              label="Note"
+              optional
+              rows={2}
+              maxLength={300}
+              placeholder="Text is best. Here most summers."
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </Stack>
+        </ModalBody>
+        <ModalFooter>
+          <ModalAction
+            disabled={!ready}
+            shortcut="mod+s"
+            onAction={async () => {
+              await saveContact(user, lots, { name, phone, email, note })
+              toast({ kind: "success", title: mine ? "Contact info saved" : "Contact info shared" })
+            }}
+          >
+            {mine ? "Save contact info" : "Share contact info"}
+          </ModalAction>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
   )
 }
 
