@@ -12,6 +12,9 @@
  *   - Uploads are PDF, Word, Excel, JPG or PNG files (checked by their first bytes), at most 10 MB, and a vendor can upload only while their project's bidding is open.
  *
  *   - The calendar holds only what the board puts on it: the next owners' meeting and its notice deadlines.
+ *   - The contractor contacts live in one Google Sheet in the library folder, private to the HOA account.
+ *     Members, maintenance and rental companies read it through contractors(); board members and the
+ *     property manager change it through saveContractor() and removeContractor(), or in Google Sheets.
  *
  * The script holds no Firebase credentials and can't write to Firestore.
  */
@@ -22,6 +25,7 @@ const API_KEY = 'AIzaSyC9-lfNCg11ggLEu_yzioeZYTsHH5xDrS4'
 const MAX_BYTES = 10 * 1024 * 1024
 const LIBRARY_NAME = 'Island Creek HOA Library'
 const CALENDAR_NAME = 'Island Creek HOA'
+const CONTRACTORS_NAME = 'Contractor contacts'
 const TIME_ZONE = 'America/New_York'
 /** Notice rules (also in src/lib/notice.ts): bylaws 3.5 (10 to 60 days) and G.S. 55A-7-05 (30 days by email). */
 const NOTICE_DAYS = { opens: 60, email: 30, mail: 10 }
@@ -63,6 +67,7 @@ function setup() {
   }
   const cal = calendar()
   props.setProperty('CALENDAR', cal.getId())
+  Logger.log('Contractor contacts ready: ' + contractorSheet().getParent().getUrl())
   Logger.log('Library ready: ' + root.getUrl())
   Logger.log('Calendar ready: ' + CALENDAR_NAME + ' (' + cal.getId() + ')')
 }
@@ -152,6 +157,9 @@ function route(req) {
     case 'upload': return uploadToLibrary(req)
     case 'uploadBidQuote': return uploadBidQuote(req)
     case 'syncNextMeeting': return syncNextMeeting(req)
+    case 'contractors': return contractors(req)
+    case 'saveContractor': return saveContractor(req)
+    case 'removeContractor': return removeContractor(req)
     default: fail('bad-request', 'Unknown action')
   }
 }
@@ -232,6 +240,20 @@ function requireMember(idToken) {
   const m = firestoreGet('members/' + encodeURIComponent(user.uid), user.idToken)
   if (!m || !m.status || m.status.stringValue !== 'approved') fail('not-member', 'Only Island Creek owners the board has confirmed can do this')
   return user
+}
+
+/**
+ * Members, and the two outside logins the board adds on the Members page: maintenance (maintenance/{email}) and
+ * rental companies (pmcs/{email}). firestore.rules let each read their own entry, so this asks as them.
+ */
+function requireMemberOrService(idToken) {
+  const user = signedIn(idToken)
+  if (isStaff(user)) return user
+  const m = firestoreGet('members/' + encodeURIComponent(user.uid), user.idToken)
+  if (m && m.status && m.status.stringValue === 'approved') return user
+  if (firestoreGet('maintenance/' + encodeURIComponent(user.email), user.idToken) !== null) return user
+  if (firestoreGet('pmcs/' + encodeURIComponent(user.email), user.idToken) !== null) return user
+  fail('not-member', 'Only Island Creek owners, the board, maintenance and rental companies can see this')
 }
 
 // ---------------------------------------------------------------- library
@@ -478,4 +500,125 @@ function syncNextMeeting(req) {
 
   props.setProperty('MEETING_EVENTS', JSON.stringify(ids))
   return { calendarUrl: 'https://calendar.google.com/calendar/u/0/r?cid=' + encodeURIComponent(cal.getId()) }
+}
+
+// ---------------------------------------------------------------- contractor contacts
+
+/**
+ * The contractors who look after Island Creek (septic, landscaping, pool, marina and so on), with their phone
+ * numbers. One row per contractor in the "Contractor contacts" sheet, in the library folder. The board can also
+ * edit the sheet in Google Sheets: a row added there gets an id the next time the site reads it.
+ */
+const CONTRACTOR_COLUMNS = ['Id', 'Category', 'Company', 'Contact', 'Phone', 'Email', 'Notes', 'Updated by', 'Updated']
+const CONTRACTOR_LIMITS = { category: 60, company: 120, contact: 120, phone: 40, email: 200, notes: 500 }
+
+/** The sheet, created in the library folder on first use. */
+function contractorSheet() {
+  const props = PropertiesService.getScriptProperties()
+  const id = props.getProperty('CONTRACTORS')
+  if (id) {
+    try {
+      const file = DriveApp.getFileById(id)
+      if (!file.isTrashed()) return SpreadsheetApp.openById(id).getSheets()[0]
+    } catch (e) { /* made again below */ }
+  }
+  const root = folderOrNull(props.getProperty('ROOT'))
+  if (!root) fail('not-set-up', 'Run setup() in the Apps Script editor first')
+  const book = SpreadsheetApp.create(CONTRACTORS_NAME)
+  DriveApp.getFileById(book.getId()).moveTo(root)
+  const sheet = book.getSheets()[0]
+  sheet.setName('Contractors')
+  sheet.getRange(1, 1, 1, CONTRACTOR_COLUMNS.length).setValues([CONTRACTOR_COLUMNS]).setFontWeight('bold')
+  sheet.setFrozenRows(1)
+  // Keep phone numbers as text, so Sheets doesn't turn them into numbers.
+  sheet.getRange('E:E').setNumberFormat('@')
+  props.setProperty('CONTRACTORS', book.getId())
+  return sheet
+}
+
+function contractorRows(sheet) {
+  const last = sheet.getLastRow()
+  if (last < 2) return []
+  return sheet.getRange(2, 1, last - 1, CONTRACTOR_COLUMNS.length).getValues()
+}
+
+function contractorFrom(row) {
+  const updated = row[8] instanceof Date ? row[8].toISOString() : String(row[8] || '')
+  return {
+    id: String(row[0]), category: String(row[1]).trim(), company: String(row[2]).trim(), contact: String(row[3]).trim(),
+    phone: String(row[4]).trim(), email: String(row[5]).trim(), notes: String(row[6]).trim(),
+    updatedBy: String(row[7] || ''), updated: updated,
+  }
+}
+
+/** Members, maintenance and rental companies: every contractor, in the sheet's order. */
+function contractors(req) {
+  requireMemberOrService(req.idToken)
+  const sheet = contractorSheet()
+  const rows = contractorRows(sheet)
+  const out = []
+  let gaveIds = false
+  rows.forEach(function (row, i) {
+    if (!String(row[1]).trim() && !String(row[2]).trim() && !String(row[4]).trim()) return
+    if (!row[0]) {
+      row[0] = Utilities.getUuid()
+      sheet.getRange(i + 2, 1).setValue(row[0])
+      gaveIds = true
+    }
+    out.push(contractorFrom(row))
+  })
+  if (gaveIds) SpreadsheetApp.flush()
+  return { contractors: out }
+}
+
+function cleanField(v, max) {
+  return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max)
+}
+
+/** A cell that Sheets won't read as a formula. */
+function asText(v) {
+  return /^[=+\-@]/.test(v) ? "'" + v : v
+}
+
+/** Board and property manager: adds a contractor, or changes one (by id). */
+function saveContractor(req) {
+  const user = requireStaff(req.idToken)
+  const c = req.contractor || {}
+  const f = {}
+  Object.keys(CONTRACTOR_LIMITS).forEach(function (k) { f[k] = cleanField(c[k], CONTRACTOR_LIMITS[k]) })
+  if (!f.category) fail('bad-request', 'Choose what they do')
+  if (!f.company && !f.contact) fail('bad-request', 'Enter the company or the contact')
+  if (!f.phone) fail('bad-request', 'Enter a phone number')
+  const lock = LockService.getScriptLock()
+  lock.waitLock(20000)
+  try {
+    const sheet = contractorSheet()
+    const id = c.id ? String(c.id) : Utilities.getUuid()
+    const values = [id, f.category, f.company, f.contact, f.phone, f.email, f.notes].map(asText).concat([user.email, new Date()])
+    const rows = contractorRows(sheet)
+    const at = c.id ? rows.findIndex(function (r) { return String(r[0]) === id }) : -1
+    if (c.id && at < 0) fail('not-found', 'This contractor was removed. Reload the page.')
+    if (at >= 0) sheet.getRange(at + 2, 1, 1, values.length).setValues([values])
+    else sheet.appendRow(values)
+    SpreadsheetApp.flush()
+    return contractorFrom([id, f.category, f.company, f.contact, f.phone, f.email, f.notes, user.email, new Date()])
+  } finally {
+    lock.releaseLock()
+  }
+}
+
+/** Board and property manager: removes a contractor's row. */
+function removeContractor(req) {
+  requireStaff(req.idToken)
+  const id = String(req.id || '')
+  const lock = LockService.getScriptLock()
+  lock.waitLock(20000)
+  try {
+    const sheet = contractorSheet()
+    const at = contractorRows(sheet).findIndex(function (r) { return String(r[0]) === id })
+    if (at >= 0) sheet.deleteRow(at + 2)
+    return { id: id }
+  } finally {
+    lock.releaseLock()
+  }
 }
