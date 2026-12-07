@@ -96,8 +96,11 @@ part of a public, permanent, hard-to-scrub commit log.
 - `house` (string or null) — the short-term-rental name, where matched
 - `order` (integer) — north-to-south sort index, 0-15
 
-This collection is **not written from either page in the app.** It's
-populated by `scripts/seed_roster.py`, run by hand from a machine that has
+This collection is **not written from either page in the app.** Every
+Monday the Apps Script bridge's `refreshRoster` trigger updates `owner` and
+`verifiedOn` from Dare County's tax parcels (as the HOA Google account, which
+is a project Owner; it changes nothing else and never adds a lot). The lots
+themselves are populated by `scripts/seed_roster.py`, run by hand from a machine that has
 the private `island-creek-hoa` repo checked out. That script reads
 `data/directory.json` there and overwrites all 16 `roster` docs. Re-run it
 whenever ownership changes, a PM match is corrected, etc. — it's fully

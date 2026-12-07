@@ -161,6 +161,11 @@ should never be a reason to.
 
 ## Updating the roster
 
+Owners update by themselves: every Monday the Apps Script bridge reads each lot's owner from Dare County's public
+tax parcels and updates `owner` and `verifiedOn` (see "Weekly roster refresh" in `apps-script/README.md`). It emails
+the HOA account when an owner changes. It doesn't add or remove lots or touch house names or order; for those, and
+for a fix the county doesn't have yet, use the seed script below.
+
 Ownership changes, a new PM match, a correction -- update it in the source
 of truth (the private `island-creek-hoa` repo's `data/directory.json`), then
 re-run:
@@ -207,3 +212,7 @@ setting; until it is switched, Pages keeps serving the branch root).
 `scripts/rules.test.mjs` runs about 50 allow/deny checks against `firestore.rules` on the
 local emulator (board lockout, owner linking, past-due lots, vendor blocking). How to
 run it is at the top of the file.
+
+`scripts/roster-refresh.test.mjs` runs the bridge's weekly roster refresh against the
+emulator with made-up county data:
+`npx firebase-tools emulators:exec --only firestore --project demo-icroster "node scripts/roster-refresh.test.mjs"`.

@@ -11,8 +11,8 @@ rules_version = '2';
 //     manager and maintenance change it, and each change is logged (codeLog).
 //   - A bid page (bidRequests) is for anyone logged in with a verified email, so a vendor the board sends
 //     the link to can read the scope and send a bid without being a member.
-// Nothing is readable without logging in. The roster is written only by scripts/seed_roster.py, which
-// authenticates as a project owner (Google credentials skip these rules); no browser can write it.
+// Nothing is readable without logging in. The roster is written only by scripts/seed_roster.py and the bridge's weekly refresh,
+// both as Google accounts on the project (Google credentials skip these rules); no browser can write it.
 service cloud.firestore {
   match /databases/{database}/documents {
     // Who's who. A board member is listed as boardMembers/{email} (document id = their email in
@@ -80,7 +80,8 @@ service cloud.firestore {
       return d[k] is string && d[k].size() >= min && d[k].size() <= max;
     }
 
-    // The lots and owners (from Dare County records). Members read it; only the seed script writes it.
+    // The lots and owners (from Dare County records). Members read it. Only scripts/seed_roster.py and the bridge's
+    // weekly refreshRoster write it, as Google accounts on the project, which these rules don't apply to.
     match /roster/{lot} {
       allow read: if isMember();
       allow write: if false;
