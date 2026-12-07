@@ -22,7 +22,7 @@ import { StructuredList } from "@/components/vita/structured-list"
 import { StatusIndicator } from "@/components/vita/status-indicator"
 import { Tag } from "@/components/vita/tag"
 import {
-  useSettings, setElectronicProxies, setNextMeeting, setMeetingTime, setMeetingPlace, markCalendarSynced, calendarKey,
+  useSettings, setElectronicProxies, setNextMeeting, setMeetingTime, setMeetingPlace, markCalendarSynced, calendarKey, setCalendarFeed, isCalendarFeed,
   setNoticeSent, clearNoticeSent, setMeetingKind, setAdjournedFrom,
   addAgendaItem, removeAgendaItem, PROXY_AMENDMENT, type AgendaItem, type BoardSettings,
 } from "@/lib/settings"
@@ -175,6 +175,8 @@ function SettingsBody({ user }: { user: User }) {
             </>
           )}
         </Stack>
+
+        {bridgeReady && <OwnersCalendar settings={settings} />}
 
         <Stack gap="md">
           <Heading level={2}>Proxies</Heading>
@@ -349,12 +351,12 @@ function CalendarSync({ settings, user }: { settings: BoardSettings; user: User 
     <Stack gap="sm">
       <Heading level={3}>HOA calendar</Heading>
       {current ? (
-        <StatusIndicator kind="success">On the HOA calendar, with the notice deadlines</StatusIndicator>
+        <StatusIndicator kind="success">On the HOA calendar, with the notice deadlines on the board calendar</StatusIndicator>
       ) : (
         <Text tone="muted">
           {settings.calendar
             ? "The meeting changed since it went on the HOA calendar."
-            : "Adds the meeting and its notice deadlines to the HOA's Google Calendar, with email reminders before each deadline."}
+            : "Adds the meeting to the HOA's Google Calendar, which owners can add to their own calendar. The notice deadlines go on a separate board calendar, with email reminders before each."}
         </Text>
       )}
       {state === "failed" && (
@@ -371,6 +373,47 @@ function CalendarSync({ settings, user }: { settings: BoardSettings; user: User 
       {settings.calendar?.url && (
         <Link href={settings.calendar.url} external>Open the HOA calendar</Link>
       )}
+    </Stack>
+  )
+}
+
+/**
+ * The HOA calendar's secret iCal address. Once it's here, members get "Add to my calendar" on the Directory.
+ * Settings are member-only, so the address never reaches anyone who isn't logged in and approved.
+ */
+function OwnersCalendar({ settings }: { settings: BoardSettings }) {
+  const [feed, setFeed] = useState(settings.calendarFeed ?? "")
+  const value = feed.trim()
+  const invalid = value !== "" && !isCalendarFeed(value)
+  const save = () => {
+    if (!invalid && value !== (settings.calendarFeed ?? "")) setCalendarFeed(value)
+  }
+  return (
+    <Stack gap="md">
+      <Heading level={2}>Owners' calendar</Heading>
+      <Text tone="muted">
+        Owners add the HOA calendar to Google Calendar, Apple Calendar or Outlook from the Directory. They see owners' meetings
+        only, and the calendar updates when you change the meeting here.
+      </Text>
+      <TextInput
+        label="Secret address in iCal format"
+        placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
+        helperText="In Google Calendar, signed in as the HOA account: Settings, Island Creek HOA, Integrate calendar. Copy the secret address in iCal format."
+        invalid={invalid}
+        invalidText="Paste the secret address. It starts with https://calendar.google.com/calendar/ical/ and ends with basic.ics."
+        value={feed}
+        onChange={(e) => setFeed(e.target.value)}
+        onBlur={save}
+      />
+      {settings.calendarFeed ? (
+        <StatusIndicator kind="success">Owners can add the calendar</StatusIndicator>
+      ) : (
+        <StatusIndicator kind="undefined">Owners can't add the calendar yet</StatusIndicator>
+      )}
+      <Text variant="footnote" tone="muted">
+        Anyone with the address can see the owners' meetings. If it gets out, reset it in Google Calendar (the same place) and
+        paste the new one here. Owners who added the old one add the calendar again.
+      </Text>
     </Stack>
   )
 }
