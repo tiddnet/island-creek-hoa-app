@@ -20,7 +20,10 @@
  *     Members, maintenance and rental companies read it through contractors(); board members and the
  *     property manager change it through saveContractor() and removeContractor(), or in Google Sheets.
  *
- * The script holds no Firebase credentials and can't write to Firestore.
+ *   - Once a week a trigger refreshes the roster's owners from Dare County's public parcel records (refreshRoster).
+ *     That is the only Firestore write, made as the HOA account, and no web app action can start it.
+ *
+ * The script holds no Firebase keys. Everything a caller asks for is checked with the caller's own token.
  */
 
 const PROJECT_ID = 'island-creek-hoa'
@@ -73,6 +76,7 @@ function setup() {
   const cal = calendar()
   const board = boardCalendar()
   Logger.log('Contractor contacts ready: ' + contractorSheet().getParent().getUrl())
+  Logger.log(installRosterTrigger())
   Logger.log('Library ready: ' + root.getUrl())
   Logger.log('Owners\' calendar ready: ' + CALENDAR_NAME + ' (' + cal.getId() + ')')
   Logger.log('Board calendar ready: ' + BOARD_CALENDAR_NAME + ' (' + board.getId() + ')')
@@ -662,4 +666,173 @@ function removeContractor(req) {
   } finally {
     lock.releaseLock()
   }
+}
+
+// ---------------------------------------------------------------- owner roster (scheduled)
+
+/**
+ * Once a week, a trigger runs refreshRoster(): it reads the owners of the Island Creek lots from Dare County's public
+ * tax parcels (the same GeoServer WFS that scripts/seed_roster.py's source data comes from, no login, no fee) and
+ * updates `owner` and `verifiedOn` on each roster/{lot} doc. It never adds or removes a lot and never changes the
+ * address, house name or order: those still come from scripts/seed_roster.py. When an owner changes, a lot is missing
+ * or the county adds one, it emails the HOA account so the board can link the new owner on the Members page.
+ *
+ * This is the one place the script writes to Firestore. It does so as the HOA account (ScriptApp.getOAuthToken()), so
+ * the HOA account must be Owner or Editor of the Firebase project (README step 1). It runs only from the trigger or
+ * the editor: route() has no action for it, so nobody can start it through the web app.
+ */
+const COUNTY_WFS = 'https://gs.darecountync.gov/geoserver/Production/wfs'
+/** The parcel layer the county publishes; it carries the tax year (tax_polygons24). The newest one is used. */
+const COUNTY_LAYER_PREFIX = 'Production:tax_polygons'
+/** A box around Island Creek (Avon), the same as fetch_parcels.py's. */
+const COUNTY_BBOX = '-75.5035,35.3670,-75.4995,35.3705'
+const ROSTER_DAY = ScriptApp.WeekDay.MONDAY
+const ROSTER_HOUR = 4
+/** Where Firestore is. Tests point it at the emulator. */
+const FIRESTORE_URL = 'https://firestore.googleapis.com/v1'
+
+/** The trigger: refreshes the roster and emails the HOA account about changes or problems. */
+function refreshRoster() {
+  const result = rosterUpdate(true)
+  Logger.log(result.summary)
+  if (result.notify) {
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Island Creek roster: ' + result.subject, result.summary)
+  }
+  return result
+}
+
+/** Run from the editor first: shows what refreshRoster() would change, and writes nothing. */
+function previewRosterUpdate() {
+  const result = rosterUpdate(false)
+  Logger.log(result.summary)
+  return result
+}
+
+/** Creates the weekly trigger, or leaves it if there is one. setup() calls it. */
+function installRosterTrigger() {
+  const have = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'refreshRoster' })
+  if (!have) ScriptApp.newTrigger('refreshRoster').timeBased().onWeekDay(ROSTER_DAY).atHour(ROSTER_HOUR).inTimezone(TIME_ZONE).create()
+  return have ? 'Roster trigger already set (Mondays about 4 AM)' : 'Roster trigger set: Mondays about 4 AM'
+}
+
+function rosterUpdate(write) {
+  const today = Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd')
+  let county
+  try {
+    county = countyOwners()
+  } catch (e) {
+    return { notify: true, subject: 'county lookup failed', summary: 'Dare County\'s parcel lookup didn\'t answer, so the roster wasn\'t checked (' + today + '). It tries again next week.\n\n' + String(e && e.message || e) }
+  }
+  const roster = rosterDocs()
+  const changes = []
+  const missing = []
+  const lines = []
+  Object.keys(roster).forEach(function (slug) {
+    const doc = roster[slug]
+    const found = county.lots[slug]
+    if (!found) {
+      missing.push(doc.address)
+      return
+    }
+    if (found.owner !== doc.owner) changes.push(doc.address + ': ' + (doc.owner || '(none)') + ' -> ' + found.owner)
+    if (write) rosterPatch(slug, { owner: found.owner, verifiedOn: today })
+  })
+  const added = Object.keys(county.lots).filter(function (slug) { return !roster[slug] }).map(function (slug) { return county.lots[slug].address })
+
+  const checked = Object.keys(roster).length - missing.length
+  lines.push((write ? 'Checked ' : 'Would check ') + checked + ' lots against Dare County (' + county.layer + ') on ' + today + '.')
+  lines.push(changes.length ? '\nOwner changes' + (write ? '' : ' it would make') + ':\n  ' + changes.join('\n  ') : '\nNo owner changes.')
+  if (changes.length) lines.push('\nLink the new owners on the site\'s Members page when they ask to join, and remove the old owners\' links.')
+  if (missing.length) lines.push('\nNot found at the county, left as they were:\n  ' + missing.join('\n  '))
+  if (added.length) lines.push('\nAt the county but not on the roster (add them with scripts/seed_roster.py):\n  ' + added.join('\n  '))
+  if (county.layer !== COUNTY_LAYER_PREFIX + '24') lines.push('\nThe county now publishes ' + county.layer + '.')
+  const problems = missing.length + added.length
+  return {
+    notify: changes.length > 0 || problems > 0,
+    subject: changes.length ? changes.length + ' owner change' + (changes.length > 1 ? 's' : '') : (problems ? 'lots need a look' : 'no changes'),
+    summary: lines.join('\n'),
+    changes: changes, missing: missing, added: added, layer: county.layer,
+  }
+}
+
+/** The newest tax parcel layer the county's WFS lists (tax_polygons24, then 25 and so on). */
+function countyLayer() {
+  const r = UrlFetchApp.fetch(COUNTY_WFS + '?service=WFS&version=2.0.0&request=GetCapabilities', { muteHttpExceptions: true })
+  if (r.getResponseCode() !== 200) fail('failed', 'County capabilities answered ' + r.getResponseCode())
+  const re = new RegExp(COUNTY_LAYER_PREFIX + '(\\d{2})(?![\\w])', 'g')
+  let best = null
+  let m
+  const text = r.getContentText()
+  while ((m = re.exec(text))) if (!best || Number(m[1]) > Number(best)) best = m[1]
+  if (!best) fail('failed', 'The county no longer lists a ' + COUNTY_LAYER_PREFIX + 'NN layer')
+  return COUNTY_LAYER_PREFIX + best
+}
+
+/** Island Creek lots from the county, by roster slug: { layer, lots: { slug: { address, owner } } }. */
+function countyOwners() {
+  const layer = countyLayer()
+  const url = COUNTY_WFS + '?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application/json&srsName=EPSG:4326' +
+    '&typeName=' + encodeURIComponent(layer) + '&bbox=' + COUNTY_BBOX + ',EPSG:4326&propertyName=propertyaddress,own1,own2'
+  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true })
+  if (r.getResponseCode() !== 200) fail('failed', 'County parcels answered ' + r.getResponseCode())
+  const lots = {}
+  ;(JSON.parse(r.getContentText()).features || []).forEach(function (f) {
+    const p = f.properties || {}
+    const address = String(p.propertyaddress || '').trim()
+    const own1 = String(p.own1 || '').trim()
+    const own2 = String(p.own2 || '').trim()
+    // The same lots as build_directory.py: Island Creek Ct/Dr, without the HOA's own common area.
+    if (address.indexOf('ISLAND CREEK') < 0 || own1.toUpperCase().indexOf('HOMEOWNERS') >= 0) return
+    const display = pyTitle(address)
+    lots[rosterSlug(display)] = { address: display, owner: [own1, own2].filter(String).map(pyTitle).join(' & ') }
+  })
+  if (Object.keys(lots).length === 0) fail('failed', 'The county returned no Island Creek lots')
+  return { layer: layer, lots: lots }
+}
+
+/** Python's str.title(), which seed_roster.py uses, so an unchanged owner reads exactly the same. */
+function pyTitle(s) {
+  return String(s).toLowerCase().replace(/(^|[^a-z])([a-z])/g, function (_, before, letter) { return before + letter.toUpperCase() })
+}
+
+/** seed_roster.py's slugify(). */
+function rosterSlug(address) {
+  return String(address).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+function rosterRequest(path, options) {
+  options = options || {}
+  const r = UrlFetchApp.fetch(FIRESTORE_URL + '/projects/' + PROJECT_ID + '/databases/(default)/documents/' + path, {
+    method: options.method || 'get',
+    contentType: 'application/json',
+    payload: options.payload,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Goog-User-Project': PROJECT_ID },
+    muteHttpExceptions: true,
+  })
+  const code = r.getResponseCode()
+  if (code === 401 || code === 403) fail('not-allowed', 'Firestore refused the HOA account (' + code + '). Make it Owner or Editor of the Firebase project (README step 1).')
+  if (code !== 200) fail('failed', 'Firestore answered ' + code + ': ' + r.getContentText().slice(0, 300))
+  return JSON.parse(r.getContentText())
+}
+
+/** Every roster doc, by slug: { address, owner }. */
+function rosterDocs() {
+  const out = {}
+  const page = rosterRequest('roster?pageSize=100')
+  ;(page.documents || []).forEach(function (d) {
+    const f = d.fields || {}
+    out[d.name.split('/').pop()] = {
+      address: f.address && f.address.stringValue || d.name.split('/').pop(),
+      owner: f.owner && f.owner.stringValue || '',
+    }
+  })
+  return out
+}
+
+/** Sets owner and verifiedOn on an existing roster doc. Touches no other field and never creates a doc. */
+function rosterPatch(slug, values) {
+  const fields = {}
+  Object.keys(values).forEach(function (k) { fields[k] = { stringValue: values[k] } })
+  const mask = Object.keys(values).map(function (k) { return 'updateMask.fieldPaths=' + k }).join('&')
+  rosterRequest('roster/' + encodeURIComponent(slug) + '?' + mask + '&currentDocument.exists=true', { method: 'patch', payload: JSON.stringify({ fields: fields }) })
 }

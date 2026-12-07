@@ -12,6 +12,7 @@ or a paid Firebase plan. It runs **as the HOA account** and does these things:
 | `contractors` | Members, maintenance and rental companies (the logins the board adds on Members → Board) | Lists the contractors in the **Contractor contacts** sheet, with their phone numbers |
 | `saveContractor`, `removeContractor` | Board members and the property manager | Adds, changes or removes a row in the **Contractor contacts** sheet |
 | `shareCalendar` | Members (board members and owners the board approved) | Shares the **Island Creek HOA** calendar (see all event details, no changes) with the caller's login email, so they can add it in Google Calendar. Google Calendar won't subscribe to another Google calendar's secret address |
+| `refreshRoster` (weekly trigger, not a web app action) | Nobody: runs on its own, Mondays about 4 AM | Reads the lots' owners from Dare County's public tax parcels and updates `owner` and `verifiedOn` on each `roster` doc. Emails the HOA account when an owner changes or a lot needs a look. See *Weekly roster refresh* below |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar (the one owners subscribe to), and all-day events for the notice deadlines (60, 30 and 10 days before) on the **Island Creek HOA board deadlines** calendar, with an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
@@ -22,18 +23,19 @@ The web app URL is public, so the script trusts nothing it is sent:
    (`accounts:lookup`) whether it is valid and whose it is. The email must be verified.
 2. It reads `boardMembers/{email}` (and, for member actions, `members/{uid}`) from Firestore **using the
    caller's own token**, so `firestore.rules` decides who is on the board and who is an approved owner,
-   exactly as in the app. The script has no Firebase
-   credentials of its own and can't write to Firestore.
+   exactly as in the app. The script has no Firebase keys of its own. Its one Firestore write is the weekly
+   roster refresh, which runs as the HOA account from a trigger and which no web app request can start.
 3. It touches only files inside the library folder it created. Uploads must be PDF, Word, Excel, JPG or PNG files (checked by their
    first bytes), at most 10 MB.
 
-Owner data never goes through the bridge.
+Owner data never goes out through the web app: the roster refresh only writes it into Firestore, where
+`firestore.rules` let members read it as before.
 
 ## Set it up (about 15 minutes, once)
 
 Do all of this signed in to the **HOA Google account**.
 
-1. **Make the HOA account an owner of the Firebase project** (recommended, so the app isn't tied to one person; the bridge works without it). In the Firebase Console, open the
+1. **Make the HOA account an owner of the Firebase project** (needed for the weekly roster refresh, and so the app isn't tied to one person). In the Firebase Console, open the
    project → Project settings → Users and permissions → Add member → the HOA account's email → role
    Owner. Accept the invitation in the HOA account's Gmail. Keep your own account as Owner too until
    everything works; then you can lower it to Editor or remove it.
@@ -64,6 +66,28 @@ Do all of this signed in to the **HOA Google account**.
    the site is behind login, and a public calendar would show the meeting place and agenda to anyone.
 8. **Add the governing documents.** Drop the bylaws, the Declaration (Book 2520 Page 104) and the
    Articles of Incorporation into *Governing documents*, either in Drive or from the Library page.
+
+## Weekly roster refresh (December 2026)
+
+Every Monday at about 4 AM (Eastern) the bridge checks the roster against Dare County's public tax parcels
+(`gs.darecountync.gov` GeoServer, layer `tax_polygonsNN`, the newest tax year it lists; no login or fee). For each
+lot already on the roster it sets `owner` from the county record and `verifiedOn` to that day. It never adds or removes
+a lot and never changes the address, house name or order: run `scripts/seed_roster.py` for those. It emails the HOA
+account when an owner changed (so the board can link the new owner on the Members page), when a lot is missing at the
+county or the county has a lot the roster doesn't, and when the county doesn't answer (it tries again the next week).
+
+To turn it on:
+
+1. Check that the HOA account is Owner or Editor of the Firebase project (step 1 above). The refresh writes as the HOA
+   account, so without it Firestore refuses.
+2. Paste the new `Code.gs` **and** `appsscript.json` (they add the Firestore, triggers and send-email permissions).
+3. Choose `previewRosterUpdate` and press Run. Approve the new permissions. The log lists what it would change and
+   writes nothing. If it says Firestore refused the HOA account, go back to step 1.
+4. Choose `setup` and press Run. Besides its usual checks it adds the weekly trigger (Triggers, the clock icon,
+   shows `refreshRoster`, weekly). Running it again doesn't add a second one.
+5. Deploy a new version as below, so the web app runs the same code. The site needs no change.
+
+To run it now, choose `refreshRoster` and press Run. To change the day or hour, edit the trigger under Triggers.
 
 ## Contractor contacts (December 2026)
 
