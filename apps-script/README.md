@@ -1,7 +1,7 @@
 # HOA Google account bridge
 
 A small Apps Script web app that lets the site use the HOA's shared Google account without a server
-or a paid Firebase plan. It runs **as the HOA account** and does three things:
+or a paid Firebase plan. It runs **as the HOA account** and does these things:
 
 | Action | Who can call it | What it does |
 | --- | --- | --- |
@@ -9,6 +9,8 @@ or a paid Firebase plan. It runs **as the HOA account** and does three things:
 | `download` | Members for *Governing documents*; board members and the property manager for everything else | Returns a file's bytes (Google Docs as PDF). No library file is shared by link |
 | `upload` | Board members and the property manager | Adds a file (PDF, Word, Excel, JPG or PNG) to any library folder |
 | `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves one of the vendor's quote files (same kinds) in that project's folder under *Vendor quotes and proposals* |
+| `contractors` | Members, maintenance and rental companies (the logins the board adds on Members → Board) | Lists the contractors in the **Contractor contacts** sheet, with their phone numbers |
+| `saveContractor`, `removeContractor` | Board members and the property manager | Adds, changes or removes a row in the **Contractor contacts** sheet |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar, with all-day events for the notice deadlines (60, 30 and 10 days before) and an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
@@ -55,6 +57,17 @@ Do all of this signed in to the **HOA Google account**.
    and a public calendar would show the meeting place and agenda to anyone.
 8. **Add the governing documents.** Drop the bylaws, the Declaration (Book 2520 Page 104) and the
    Articles of Incorporation into *Governing documents*, either in Drive or from the Library page.
+
+## Contractor contacts (December 2026)
+
+The Contractors page keeps its list in a Google Sheet, **Contractor contacts**, inside *Island Creek HOA
+Library* (private to the HOA account, like everything there). To turn it on: paste the new `Code.gs` **and**
+`appsscript.json` (it adds the Google Sheets permission), run `setup` once and approve the new permission (it
+creates the sheet and logs its folder), then edit the existing deployment to a new version as below.
+
+The board can also edit the sheet directly in Google Sheets, signed in as the HOA account. Keep the columns
+in order (Id, Category, Company, Contact, Phone, Email, Notes, Updated by, Updated) and leave Id empty on a
+new row: the site fills it in. Category is what they do, such as *Septic company* or *Pool*.
 
 ## Moving to the login-only site (December 2026)
 

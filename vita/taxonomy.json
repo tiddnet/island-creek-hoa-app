@@ -129,13 +129,13 @@
     "maintenance": {
       "singular": "maintenance",
       "plural": "maintenance",
-      "definition": "The people who reset the gate keypads. They log in to change the pool and marina code and mark it set at the gates; they see nothing else.",
+      "definition": "The people who reset the gate keypads. They log in to change the pool and marina code and mark it set at the gates, and see the contractor list; nothing else.",
       "icon": "Tools"
     },
     "rental-company": {
       "singular": "rental company",
       "plural": "rental companies",
-      "definition": "A property management company (PMC) that rents out owners' houses. Sees only the pool and marina code now and coming up. Not the HOA's property manager.",
+      "definition": "A property management company (PMC) that rents out owners' houses. Sees only the pool and marina code now and coming up, and the contractor list. Not the HOA's property manager.",
       "icon": "Building"
     },
     "code-log": {
@@ -143,6 +143,12 @@
       "plural": "change logs",
       "definition": "Every pool and marina code added, changed, removed or set at the gates, with who and when. Can't be edited.",
       "icon": "RecentlyViewed"
+    },
+    "contractor": {
+      "singular": "contractor",
+      "plural": "contractors",
+      "definition": "A company the HOA calls for upkeep (septic, landscaping, wells and irrigation, pool, marina, ramps, roads, bridge inspection). Not a vendor bidding on a project. Kept in the HOA Google account; owners, maintenance and rental companies see their phone numbers.",
+      "icon": "Phone"
     }
   },
   "actions": {

@@ -3,7 +3,7 @@ import type { User } from "firebase/auth"
 import { PageHeader } from "@/components/vita/page-header"
 import { Container, Stack, Inline } from "@/components/vita/layout"
 import { Text } from "@/components/vita/text"
-import { Button } from "@/components/vita/button"
+import { Button, ButtonSet } from "@/components/vita/button"
 import { Link } from "@/components/vita/link"
 import { EmptyState } from "@/components/vita/empty-state"
 import { InlineNotification } from "@/components/vita/notification"
@@ -21,7 +21,8 @@ const base = import.meta.env.BASE_URL
  * Who is looking at a member page. Only set inside SiteGate, once they're let in. `staff` is a board member or the
  * property manager: projects, bids, lot standing and the board's library folders. `board` alone: settings, proxies,
  * board membership, owner approvals, awards. `owner`: an owner the board approved, who can vote and file proxies.
- * `maintenance` and `rentalCompany` aren't members: they're let in only on the pool code page (SiteGate `codes`).
+ * `maintenance` and `rentalCompany` aren't members: they're let in only on the pool code and contractor pages
+ * (SiteGate `services`).
  */
 export type Access = { user: User; board: boolean; manager: boolean; staff: boolean; owner: boolean; maintenance: boolean; rentalCompany: boolean }
 const AccessContext = createContext<Access | null>(null)
@@ -32,7 +33,7 @@ export const useAccess = () => useContext(AccessContext)
  * confirmed on the Members page. This shows the login, or the ask to be confirmed, until then.
  * firestore.rules (isMember) and the bridge enforce the same thing; this only explains it.
  */
-export function SiteGate({ codes = false, children }: { codes?: boolean; children: React.ReactNode }) {
+export function SiteGate({ services = false, children }: { services?: boolean; children: React.ReactNode }) {
   const user = useUser()
   const board = useIsBoard(user)
   const manager = useIsManager(user)
@@ -65,18 +66,23 @@ export function SiteGate({ codes = false, children }: { codes?: boolean; childre
     user, board: !!board, manager: !!manager, staff: !!(board || manager), owner: member?.status === "approved",
     maintenance: !!maintenance, rentalCompany: !!rentalCompany,
   }
-  if (board || manager || member?.status === "approved" || (codes && (maintenance || rentalCompany))) {
+  if (board || manager || member?.status === "approved" || (services && (maintenance || rentalCompany))) {
     return <AccessContext.Provider value={access}>{children}</AccessContext.Provider>
   }
-  // Maintenance and rental companies have one page. Anywhere else, point them to it.
+  // Maintenance and rental companies have two pages: the code and the contractors. Anywhere else, point them there.
   if (maintenance || rentalCompany) {
     return (
       <Outside>
         <EmptyState
           pictogram={Unlock_01}
-          title="Your login opens the pool and marina code"
-          description={`${user.email} is set up for the pool and marina code only. The rest of the site is for owners and the board.`}
-          action={<Button asChild><Link href={`${base}codes.html`}>Open pool and marina code</Link></Button>}
+          title="Your login opens the pool and marina code and the contractor list"
+          description={`${user.email} is set up for the pool and marina code and the contractors' phone numbers. The rest of the site is for owners and the board.`}
+          action={
+            <ButtonSet>
+              <Button asChild><Link href={`${base}codes.html`}>Open pool and marina code</Link></Button>
+              <Button variant="secondary" asChild><Link href={`${base}contractors.html`}>Open contractors</Link></Button>
+            </ButtonSet>
+          }
         />
       </Outside>
     )

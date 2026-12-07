@@ -38,7 +38,8 @@ service cloud.firestore {
     }
     // Maintenance (maintenance/{email}) and rental companies (pmcs/{email}, the companies that rent out owners'
     // houses) are added by the board on the Members page. They aren't members: they see only the pool and
-    // marina code. Maintenance also changes it; rental companies only read it.
+    // marina code, and the contractor list (kept in the HOA Google account, not here; the bridge reads their
+    // entry below to let them in). Maintenance also changes the code; rental companies only read it.
     function listedIn(list) {
       return verifiedEmail()
         && exists(/databases/$(database)/documents/$(list)/$(request.auth.token.email.lower()));
