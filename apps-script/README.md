@@ -11,6 +11,7 @@ or a paid Firebase plan. It runs **as the HOA account** and does these things:
 | `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves one of the vendor's quote files (same kinds) in that project's folder under *Vendor quotes and proposals* |
 | `contractors` | Members, maintenance and rental companies (the logins the board adds on Members → Board) | Lists the contractors in the **Contractor contacts** sheet, with their phone numbers |
 | `saveContractor`, `removeContractor` | Board members and the property manager | Adds, changes or removes a row in the **Contractor contacts** sheet |
+| `shareCalendar` | Members (board members and owners the board approved) | Shares the **Island Creek HOA** calendar (see all event details, no changes) with the caller's login email, so they can add it in Google Calendar. Google Calendar won't subscribe to another Google calendar's secret address |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar (the one owners subscribe to), and all-day events for the notice deadlines (60, 30 and 10 days before) on the **Island Creek HOA board deadlines** calendar, with an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
@@ -54,7 +55,9 @@ Do all of this signed in to the **HOA Google account**.
 7. **Let owners add the calendar.** In Google Calendar (as the HOA account), open Settings → *Island Creek HOA*
    → Integrate calendar, and copy **Secret address in iCal format**. Paste it into Board settings → Owners'
    calendar on the site. Members (board and approved owners) then get **Add HOA calendar** on the Directory,
-   for Google Calendar, Apple Calendar or Outlook. Only members can read the address, since settings are
+   for Google Calendar, Apple Calendar or Outlook. Apple and Outlook subscribe with the address; Google Calendar
+   refuses another Google calendar's address, so for Google the bridge shares the calendar with the member's
+   login email instead (it shows in the calendar's Share with specific people). Only members can read the address, since settings are
    member-only. If it ever gets out, press Reset next to it in Google Calendar and paste the new one.
    Board members who want the notice deadlines: *Island Creek HOA board deadlines* → Share with specific
    people → add them (See all event details). Don't tick "Make available to public" on either calendar:

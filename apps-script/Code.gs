@@ -13,6 +13,8 @@
  *
  *   - The Island Creek HOA calendar holds only the owners' meetings the board puts on it. Owners subscribe to it
  *     with its secret iCal address, which the board pastes into Board settings and only members can read.
+ *     Google Calendar won't subscribe to another Google calendar's address, so for Google Calendar a member
+ *     asks shareCalendar(), which shares the calendar (see only) with their own verified login email.
  *     The board's notice deadlines go on a separate board calendar, so owners never see them.
  *   - The contractor contacts live in one Google Sheet in the library folder, private to the HOA account.
  *     Members, maintenance and rental companies read it through contractors(); board members and the
@@ -171,6 +173,7 @@ function route(req) {
     case 'upload': return uploadToLibrary(req)
     case 'uploadBidQuote': return uploadBidQuote(req)
     case 'syncNextMeeting': return syncNextMeeting(req)
+    case 'shareCalendar': return shareCalendar(req)
     case 'contractors': return contractors(req)
     case 'saveContractor': return saveContractor(req)
     case 'removeContractor': return removeContractor(req)
@@ -453,6 +456,26 @@ function projectFolder(projectId, title) {
 }
 
 // ---------------------------------------------------------------- calendar
+
+/**
+ * Members: shares the owners' calendar (see all event details, no changes) with the caller's verified login
+ * email, so they can add it in Google Calendar. Google Calendar refuses the secret iCal address of another
+ * Google calendar ("You do not have access"), so Google users need the calendar shared with them instead.
+ * Never the board deadlines calendar. Safe to call again: sharing with someone who has it already changes nothing.
+ */
+function shareCalendar(req) {
+  const user = requireMember(req.idToken)
+  const cal = calendar()
+  const r = UrlFetchApp.fetch('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(cal.getId()) + '/acl?sendNotifications=false', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    payload: JSON.stringify({ role: 'reader', scope: { type: 'user', value: user.email } }),
+    muteHttpExceptions: true,
+  })
+  if (r.getResponseCode() >= 300) fail('failed', 'Google Calendar didn\'t share the calendar')
+  return { calendarUrl: 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(cal.getId()), email: user.email }
+}
 
 /**
  * Board only: puts the next owners' meeting on the HOA calendar (the one owners subscribe to), and all-day
