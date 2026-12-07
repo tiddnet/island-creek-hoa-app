@@ -120,5 +120,8 @@ export type MeetingForCalendar = { date: string; time: string; place: string; ag
  * Board only: puts the next owners' meeting on the HOA Google Calendar with its notice deadlines,
  * replacing whatever the bridge put there for the previous date.
  */
+/** Members: shares the HOA calendar with the caller's login email, for Google Calendar, and returns its add link. */
+export const shareCalendar = (user: User) => callBridge<{ calendarUrl: string; email: string }>("shareCalendar", {}, user)
+
 export const syncMeetingToCalendar = (meeting: MeetingForCalendar, user: User) =>
   callBridge<{ calendarUrl: string }>("syncNextMeeting", meeting, user)

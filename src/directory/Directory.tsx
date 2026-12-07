@@ -13,6 +13,8 @@ import { InlineLoading } from "@/components/vita/loading"
 import { useRoster, verifiedDate, type Lot } from "@/lib/meeting"
 import { SiteNav } from "@/shared/SiteNav"
 import { useSettings, calendarAddLinks } from "@/lib/settings"
+import { useUser } from "@/lib/auth"
+import { bridgeReady, shareCalendar } from "@/lib/bridge"
 
 type Row = Lot & { id: string }
 
@@ -88,10 +90,27 @@ export function Directory() {
  */
 function AddCalendar() {
   const { settings } = useSettings()
+  const user = useUser()
   const feed = settings?.calendarFeed
   if (!feed) return null
   const links = calendarAddLinks(feed)
   const open = (url: string) => window.open(url, "_blank", "noopener")
+  // Google Calendar needs the calendar shared with the member's Google account. The tab opens now, while the click
+  // still counts, so the browser doesn't block it, and goes to Google once the calendar is shared.
+  const google = async () => {
+    if (!user) return
+    const tab = window.open("", "_blank")
+    if (tab) tab.opener = null
+    try {
+      const r = await shareCalendar(user)
+      if (tab) tab.location.href = r.calendarUrl
+      else location.assign(r.calendarUrl)
+      toast({ kind: "success", title: "HOA calendar shared with you", subtitle: `In Google Calendar, signed in as ${r.email}, choose Add calendar.` })
+    } catch {
+      tab?.close()
+      toast({ kind: "error", title: "Couldn't share the calendar", subtitle: "Check your connection and try again." })
+    }
+  }
   const copy = () =>
     navigator.clipboard.writeText(feed).then(
       () => toast({ kind: "success", title: "Calendar address copied", subtitle: "Paste it where your calendar app asks to subscribe by URL." }),
@@ -102,7 +121,7 @@ function AddCalendar() {
       <Inline gap="md" wrap>
         <Text>Owners' meetings on your own calendar, updated when the board changes them.</Text>
         <MenuButton label="Add HOA calendar">
-          <MenuItem icon={Launch} onSelect={() => open(links.google)}>Google Calendar</MenuItem>
+          {bridgeReady && user && <MenuItem icon={Launch} onSelect={() => void google()}>Google Calendar</MenuItem>}
           <MenuItem icon={Launch} onSelect={() => location.assign(links.apple)}>Apple Calendar</MenuItem>
           <MenuItem icon={Launch} onSelect={() => open(links.outlook)}>Outlook.com</MenuItem>
           <MenuItem icon={Launch} onSelect={() => open(links.outlookWork)}>Outlook for work or school</MenuItem>
@@ -110,7 +129,10 @@ function AddCalendar() {
           <MenuItem icon={Copy} onSelect={() => void copy()}>Copy calendar address</MenuItem>
         </MenuButton>
       </Inline>
-      <Text variant="footnote" tone="muted">The calendar address is for Island Creek owners. Please don't share it.</Text>
+      <Text variant="footnote" tone="muted">
+        Google Calendar: the calendar is shared with the email you log in here with{user?.email ? ` (${user.email})` : ""}, so
+        sign in to Google with that account. The calendar address is for Island Creek owners. Please don't share it.
+      </Text>
     </Stack>
   )
 }

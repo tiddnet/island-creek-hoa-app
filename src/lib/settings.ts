@@ -34,11 +34,14 @@ export type BoardSettings = {
 export const isCalendarFeed = (url: string) =>
   /^https:\/\/calendar\.google\.com\/calendar\/ical\/[^/\s]+\/private-\w+\/basic\.ics$/.test(url.trim())
 
-/** One-click "add" links for each calendar app. All subscribe, so owners see changes the board makes. */
+/**
+ * One-click "add" links for Apple Calendar and Outlook. Both subscribe, so owners see changes the board makes.
+ * Google Calendar refuses another Google calendar's secret address, so Google users get the calendar shared
+ * with them instead (shareCalendar in lib/bridge).
+ */
 export function calendarAddLinks(feed: string, name = "Island Creek HOA") {
   const webcal = feed.replace(/^https:/, "webcal:")
   return {
-    google: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`,
     apple: webcal,
     outlook: `https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(feed)}&name=${encodeURIComponent(name)}`,
     outlookWork: `https://outlook.office.com/calendar/0/addfromweb?url=${encodeURIComponent(feed)}&name=${encodeURIComponent(name)}`,
