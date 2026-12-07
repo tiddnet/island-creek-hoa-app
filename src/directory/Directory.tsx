@@ -1,14 +1,18 @@
 import { useMemo, useState } from "react"
 import { PageHeader } from "@/components/vita/page-header"
-import { Container, Stack } from "@/components/vita/layout"
+import { Container, Stack, Inline } from "@/components/vita/layout"
+import { MenuButton } from "@/components/vita/menu-button"
+import { MenuItem, MenuSeparator } from "@/components/vita/menu"
+import { Copy, Launch } from "@/components/vita/icons"
 import { Text, } from "@/components/vita/text"
 import { DataTable, type DataTableColumn } from "@/components/vita/data-table"
 import { Search } from "@/components/vita/search"
 import { HelperText } from "@/components/vita/helper-text"
-import { InlineNotification } from "@/components/vita/notification"
+import { InlineNotification, toast } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
 import { useRoster, verifiedDate, type Lot } from "@/lib/meeting"
 import { SiteNav } from "@/shared/SiteNav"
+import { useSettings, calendarAddLinks } from "@/lib/settings"
 
 type Row = Lot & { id: string }
 
@@ -53,6 +57,7 @@ export function Directory() {
             <InlineLoading description="Loading lots" />
           ) : (
             <>
+              <AddCalendar />
               <HelperText>
                 {verified
                   ? `Lot list verified against Dare County records on ${formatDay(verified)}.`
@@ -74,5 +79,38 @@ export function Directory() {
         </Stack>
       </Container>
     </>
+  )
+}
+
+/**
+ * Lets a member add the HOA calendar (owners' meetings) to their own calendar app. Shows once the board has pasted
+ * the calendar's secret address in Board settings. Each app subscribes, so a changed meeting shows up by itself.
+ */
+function AddCalendar() {
+  const { settings } = useSettings()
+  const feed = settings?.calendarFeed
+  if (!feed) return null
+  const links = calendarAddLinks(feed)
+  const open = (url: string) => window.open(url, "_blank", "noopener")
+  const copy = () =>
+    navigator.clipboard.writeText(feed).then(
+      () => toast({ kind: "success", title: "Calendar address copied", subtitle: "Paste it where your calendar app asks to subscribe by URL." }),
+      () => toast({ kind: "error", title: "Couldn't copy the address", subtitle: "Try again, or use one of the other options." }),
+    )
+  return (
+    <Stack gap="sm">
+      <Inline gap="md" wrap>
+        <Text>Owners' meetings on your own calendar, updated when the board changes them.</Text>
+        <MenuButton label="Add HOA calendar">
+          <MenuItem icon={Launch} onSelect={() => open(links.google)}>Google Calendar</MenuItem>
+          <MenuItem icon={Launch} onSelect={() => location.assign(links.apple)}>Apple Calendar</MenuItem>
+          <MenuItem icon={Launch} onSelect={() => open(links.outlook)}>Outlook.com</MenuItem>
+          <MenuItem icon={Launch} onSelect={() => open(links.outlookWork)}>Outlook for work or school</MenuItem>
+          <MenuSeparator />
+          <MenuItem icon={Copy} onSelect={() => void copy()}>Copy calendar address</MenuItem>
+        </MenuButton>
+      </Inline>
+      <Text variant="footnote" tone="muted">The calendar address is for Island Creek owners. Please don't share it.</Text>
+    </Stack>
   )
 }

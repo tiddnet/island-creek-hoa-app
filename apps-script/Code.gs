@@ -11,7 +11,9 @@
  *   - Only files inside the library folder this script created can be listed, downloaded or replaced.
  *   - Uploads are PDF, Word, Excel, JPG or PNG files (checked by their first bytes), at most 10 MB, and a vendor can upload only while their project's bidding is open.
  *
- *   - The calendar holds only what the board puts on it: the next owners' meeting and its notice deadlines.
+ *   - The Island Creek HOA calendar holds only the owners' meetings the board puts on it. Owners subscribe to it
+ *     with its secret iCal address, which the board pastes into Board settings and only members can read.
+ *     The board's notice deadlines go on a separate board calendar, so owners never see them.
  *
  * The script holds no Firebase credentials and can't write to Firestore.
  */
@@ -22,6 +24,7 @@ const API_KEY = 'AIzaSyC9-lfNCg11ggLEu_yzioeZYTsHH5xDrS4'
 const MAX_BYTES = 10 * 1024 * 1024
 const LIBRARY_NAME = 'Island Creek HOA Library'
 const CALENDAR_NAME = 'Island Creek HOA'
+const BOARD_CALENDAR_NAME = 'Island Creek HOA board deadlines'
 const TIME_ZONE = 'America/New_York'
 /** Notice rules (also in src/lib/notice.ts): bylaws 3.5 (10 to 60 days) and G.S. 55A-7-05 (30 days by email). */
 const NOTICE_DAYS = { opens: 60, email: 30, mail: 10 }
@@ -62,19 +65,30 @@ function setup() {
     Logger.log('Nothing in the library is shared by link.')
   }
   const cal = calendar()
-  props.setProperty('CALENDAR', cal.getId())
+  const board = boardCalendar()
   Logger.log('Library ready: ' + root.getUrl())
-  Logger.log('Calendar ready: ' + CALENDAR_NAME + ' (' + cal.getId() + ')')
+  Logger.log('Owners\' calendar ready: ' + CALENDAR_NAME + ' (' + cal.getId() + ')')
+  Logger.log('Board calendar ready: ' + BOARD_CALENDAR_NAME + ' (' + board.getId() + ')')
 }
 
-/** The HOA calendar, created on first use. */
+/** The HOA calendar owners subscribe to: owners' meetings only. Created on first use. */
 function calendar() {
-  const id = PropertiesService.getScriptProperties().getProperty('CALENDAR')
+  return namedCalendar('CALENDAR', CALENDAR_NAME)
+}
+
+/** The board's calendar: notice deadlines, with reminders. Created on first use. */
+function boardCalendar() {
+  return namedCalendar('BOARD_CALENDAR', BOARD_CALENDAR_NAME)
+}
+
+function namedCalendar(prop, name) {
+  const props = PropertiesService.getScriptProperties()
+  const id = props.getProperty(prop)
   const byId = id ? CalendarApp.getCalendarById(id) : null
   if (byId) return byId
-  const named = CalendarApp.getCalendarsByName(CALENDAR_NAME)
-  const cal = named.length ? named[0] : CalendarApp.createCalendar(CALENDAR_NAME, { timeZone: TIME_ZONE })
-  PropertiesService.getScriptProperties().setProperty('CALENDAR', cal.getId())
+  const named = CalendarApp.getCalendarsByName(name)
+  const cal = named.length ? named[0] : CalendarApp.createCalendar(name, { timeZone: TIME_ZONE })
+  props.setProperty(prop, cal.getId())
   return cal
 }
 
@@ -419,9 +433,10 @@ function projectFolder(projectId, title) {
 // ---------------------------------------------------------------- calendar
 
 /**
- * Board only: puts the next owners' meeting on the HOA calendar, with all-day events for the notice
- * deadlines and email reminders a week before each. Replaces the events it made last time (kept in
- * Script Properties), so changing the date, time, place or agenda never leaves stale entries.
+ * Board only: puts the next owners' meeting on the HOA calendar (the one owners subscribe to), and all-day
+ * events for the notice deadlines, with email reminders a week before each, on the board calendar. Replaces the
+ * events it made last time (kept in Script Properties), so changing the date, time, place or agenda never leaves
+ * stale entries.
  */
 function syncNextMeeting(req) {
   requireBoard(req.idToken)
@@ -435,14 +450,17 @@ function syncNextMeeting(req) {
   const start = Utilities.parseDate(date + ' ' + time, TIME_ZONE, 'yyyy-MM-dd HH:mm')
   const end = new Date(start.getTime() + 2 * 60 * 60 * 1000)
   const cal = calendar()
+  const board = boardCalendar()
   const props = PropertiesService.getScriptProperties()
 
-  // Remove what the last sync made.
+  // Remove what the last sync made. Deadlines from before the board calendar existed are on the owners' calendar.
   JSON.parse(props.getProperty('MEETING_EVENTS') || '[]').forEach(function (id) {
-    try {
-      const ev = cal.getEventById(id)
-      if (ev) ev.deleteEvent()
-    } catch (e) { /* already gone */ }
+    [cal, board].forEach(function (c) {
+      try {
+        const ev = c.getEventById(id)
+        if (ev) ev.deleteEvent()
+      } catch (e) { /* already gone */ }
+    })
   })
 
   const lines = []
@@ -465,7 +483,7 @@ function syncNextMeeting(req) {
     const d = Utilities.parseDate(date, TIME_ZONE, 'yyyy-MM-dd')
     d.setDate(d.getDate() - days)
     if (d.getTime() < Date.now() - 24 * 60 * 60 * 1000) return
-    const ev = cal.createAllDayEvent(title, d, { description: detail })
+    const ev = board.createAllDayEvent(title, d, { description: detail })
     ev.removeAllReminders()
     ev.addEmailReminder(7 * 24 * 60)
     ev.addPopupReminder(24 * 60)

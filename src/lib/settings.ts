@@ -23,6 +23,26 @@ export type BoardSettings = {
   noticeMethod?: NoticeMethod
   /** What was last put on the HOA Google Calendar, so the page can tell when it's out of date. */
   calendar?: { key: string; at: Timestamp; url?: string }
+  /**
+   * The HOA calendar's secret iCal address, from Google Calendar's settings. Members read it (settings are
+   * member-only) to add the calendar to their own calendar app; anyone with it can see the owners' meetings.
+   */
+  calendarFeed?: string
+}
+
+/** A Google Calendar secret iCal address: https://calendar.google.com/calendar/ical/<id>/private-<key>/basic.ics */
+export const isCalendarFeed = (url: string) =>
+  /^https:\/\/calendar\.google\.com\/calendar\/ical\/[^/\s]+\/private-\w+\/basic\.ics$/.test(url.trim())
+
+/** One-click "add" links for each calendar app. All subscribe, so owners see changes the board makes. */
+export function calendarAddLinks(feed: string, name = "Island Creek HOA") {
+  const webcal = feed.replace(/^https:/, "webcal:")
+  return {
+    google: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`,
+    apple: webcal,
+    outlook: `https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(feed)}&name=${encodeURIComponent(name)}`,
+    outlookWork: `https://outlook.office.com/calendar/0/addfromweb?url=${encodeURIComponent(feed)}&name=${encodeURIComponent(name)}`,
+  }
 }
 
 /** Everything the calendar entry shows. When this changes, the calendar needs updating. */
@@ -47,6 +67,8 @@ export const setAdjournedFrom = tracked((iso: string) => setDoc(ref, { adjourned
 export const setNoticeSent = tracked((sentOn: string, method: NoticeMethod) => setDoc(ref, { noticeSentOn: sentOn, noticeMethod: method }, { merge: true }))
 export const clearNoticeSent = tracked(() => setDoc(ref, { noticeSentOn: deleteField(), noticeMethod: deleteField() }, { merge: true }))
 export const markCalendarSynced = (key: string, url: string) => setDoc(ref, { calendar: { key, at: serverTimestamp(), url } }, { merge: true })
+export const setCalendarFeed = tracked((url: string) =>
+  setDoc(ref, { calendarFeed: url ? url.trim() : deleteField() }, { merge: true }))
 export const addAgendaItem = tracked((text: string) =>
   setDoc(ref, { agenda: arrayUnion({ id: "a" + Date.now(), text }) }, { merge: true }))
 export const removeAgendaItem = tracked((item: AgendaItem) => setDoc(ref, { agenda: arrayRemove(item) }, { merge: true }))

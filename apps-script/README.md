@@ -9,7 +9,7 @@ or a paid Firebase plan. It runs **as the HOA account** and does three things:
 | `download` | Members for *Governing documents*; board members and the property manager for everything else | Returns a file's bytes (Google Docs as PDF). No library file is shared by link |
 | `upload` | Board members and the property manager | Adds a file (PDF, Word, Excel, JPG or PNG) to any library folder |
 | `uploadBidQuote` | A logged-in vendor, while their project's bidding is open | Saves one of the vendor's quote files (same kinds) in that project's folder under *Vendor quotes and proposals* |
-| `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar, with all-day events for the notice deadlines (60, 30 and 10 days before) and an email reminder a week before each. Replaces the events from its last run |
+| `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar (the one owners subscribe to), and all-day events for the notice deadlines (60, 30 and 10 days before) on the **Island Creek HOA board deadlines** calendar, with an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
 
@@ -40,7 +40,7 @@ Do all of this signed in to the **HOA Google account**.
    `appsscript.json` with this folder's copy.
 3. **Create the library folders and the calendar.** In the editor, choose `setup` from the function menu and press Run.
    Approve the permissions it asks for (Drive, Calendar, and connecting to external services). It creates an
-   **Island Creek HOA** calendar, and
+   **Island Creek HOA** calendar (owners' meetings), an **Island Creek HOA board deadlines** calendar, and
    **Island Creek HOA Library** in the HOA account's Drive with *Governing documents*, *Minutes*,
    *Vendor quotes and proposals* and *Projects*, all private to the HOA account (it turns off any link sharing). The log shows the folder's link.
 4. **Deploy.** Deploy → New deployment → type Web app. Execute as: *Me*. Who has access: *Anyone*.
@@ -49,10 +49,14 @@ Do all of this signed in to the **HOA Google account**.
    Library page and bid quote uploads turn on by themselves.
 6. **Publish the updated `firestore.rules`** (Firebase Console → Firestore Database → Rules), so bids can
    carry the uploaded quote.
-7. **Share the calendar.** In Google Calendar (as the HOA account), open the Island Creek HOA calendar's
-   settings → Share with specific people → add each board member (See all event details). To let owners
-   subscribe too, add them the same way. Don't tick "Make available to public": the site is behind login,
-   and a public calendar would show the meeting place and agenda to anyone.
+7. **Let owners add the calendar.** In Google Calendar (as the HOA account), open Settings → *Island Creek HOA*
+   → Integrate calendar, and copy **Secret address in iCal format**. Paste it into Board settings → Owners'
+   calendar on the site. Members (board and approved owners) then get **Add HOA calendar** on the Directory,
+   for Google Calendar, Apple Calendar or Outlook. Only members can read the address, since settings are
+   member-only. If it ever gets out, press Reset next to it in Google Calendar and paste the new one.
+   Board members who want the notice deadlines: *Island Creek HOA board deadlines* → Share with specific
+   people → add them (See all event details). Don't tick "Make available to public" on either calendar:
+   the site is behind login, and a public calendar would show the meeting place and agenda to anyone.
 8. **Add the governing documents.** Drop the bylaws, the Declaration (Book 2520 Page 104) and the
    Articles of Incorporation into *Governing documents*, either in Drive or from the Library page.
 
@@ -61,6 +65,12 @@ Do all of this signed in to the **HOA Google account**.
 Earlier versions shared *Governing documents* with anyone who had the link. After updating `Code.gs` as
 below, **run `setup` once**: it turns off link sharing on every library folder and file. Links people
 saved before then stop working; members open the files from the Library page instead.
+
+## Owners' calendar (December 2026)
+
+After pasting the new `Code.gs`, **run `setup` once** (it creates the board deadlines calendar), deploy a new
+version, then do step 7 above. The next "Update HOA calendar" in Board settings moves the notice deadlines
+off the owners' calendar.
 
 ## Changing the script later
 
