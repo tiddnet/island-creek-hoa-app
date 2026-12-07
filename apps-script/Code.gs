@@ -466,14 +466,14 @@ function projectFolder(projectId, title) {
 function shareCalendar(req) {
   const user = requireMember(req.idToken)
   const cal = calendar()
-  const r = UrlFetchApp.fetch('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(cal.getId()) + '/acl?sendNotifications=false', {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-    payload: JSON.stringify({ role: 'reader', scope: { type: 'user', value: user.email } }),
-    muteHttpExceptions: true,
-  })
-  if (r.getResponseCode() >= 300) fail('failed', 'Google Calendar didn\'t share the calendar')
+  // The Calendar advanced service (appsscript.json) turns on the Calendar API for this script; CalendarApp can't share.
+  if (typeof Calendar === 'undefined') fail('not-set-up', 'Turn on the Google Calendar API service in the Apps Script editor (Services, +)')
+  try {
+    Calendar.Acl.insert({ role: 'reader', scope: { type: 'user', value: user.email } }, cal.getId(), { sendNotifications: false })
+  } catch (e) {
+    console.error('shareCalendar for ' + user.email + ': ' + e)
+    fail('failed', 'Google Calendar didn\'t share the calendar: ' + String(e && e.message || e).slice(0, 200))
+  }
   return { calendarUrl: 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(cal.getId()), email: user.email }
 }
 

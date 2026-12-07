@@ -14,7 +14,7 @@ import { useRoster, verifiedDate, type Lot } from "@/lib/meeting"
 import { SiteNav } from "@/shared/SiteNav"
 import { useSettings, calendarAddLinks } from "@/lib/settings"
 import { useUser } from "@/lib/auth"
-import { bridgeReady, shareCalendar } from "@/lib/bridge"
+import { bridgeReady, shareCalendar, BridgeError } from "@/lib/bridge"
 
 type Row = Lot & { id: string }
 
@@ -106,9 +106,10 @@ function AddCalendar() {
       if (tab) tab.location.href = r.calendarUrl
       else location.assign(r.calendarUrl)
       toast({ kind: "success", title: "HOA calendar shared with you", subtitle: `In Google Calendar, signed in as ${r.email}, choose Add calendar.` })
-    } catch {
+    } catch (e) {
       tab?.close()
-      toast({ kind: "error", title: "Couldn't share the calendar", subtitle: "Check your connection and try again." })
+      // The bridge's reason (a setup step, or Google's answer) tells the board what to fix.
+      toast({ kind: "error", title: "Couldn't share the calendar", subtitle: e instanceof BridgeError ? e.message : "Check your connection and try again." })
     }
   }
   const copy = () =>
