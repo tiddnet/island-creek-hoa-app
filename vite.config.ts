@@ -20,6 +20,7 @@ export default defineConfig({
         library: path.resolve(__dirname, "library.html"),
         members: path.resolve(__dirname, "members.html"),
         codes: path.resolve(__dirname, "codes.html"),
+        contractors: path.resolve(__dirname, "contractors.html"),
       },
     },
   },
