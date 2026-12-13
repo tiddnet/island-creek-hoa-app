@@ -1,12 +1,13 @@
 import { useState } from "react"
 import type { User } from "firebase/auth"
 import { PageHeader } from "@/components/vita/page-header"
-import { Container, Stack } from "@/components/vita/layout"
+import { Container, Stack, Inline } from "@/components/vita/layout"
 import { Heading, Text } from "@/components/vita/text"
 import { Button, ButtonSet } from "@/components/vita/button"
 import { TextInput } from "@/components/vita/text-input"
 import { MultiSelect } from "@/components/vita/dropdown"
 import { Toggle } from "@/components/vita/toggle"
+import { Checkbox } from "@/components/vita/checkbox"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/vita/tabs"
 import { ContainedList, ContainedListItem } from "@/components/vita/contained-list"
 import { StatusIndicator } from "@/components/vita/status-indicator"
@@ -15,7 +16,7 @@ import { InlineNotification, toast } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction, ConfirmModal } from "@/components/vita/modal"
 import { usePhone } from "@/components/vita/hooks/use-media"
-import { User as UserIcon, UserAdmin, UserFollow, Enterprise, Home, Tools, Building } from "@/components/vita/icons"
+import { User as UserIcon, UserAdmin, UserFollow, Enterprise, Home, Tools, Building, Swim } from "@/components/vita/icons"
 import { Group, Handshake, Collaboration } from "@/components/vita/pictograms"
 import { SiteNav } from "@/shared/SiteNav"
 import { BoardGate } from "@/shared/BoardGate"
@@ -25,6 +26,7 @@ import { useProjects, emailKey } from "@/lib/projects"
 import {
   useMembers, useBoardMembers, useManagers, useVisits, useStanding, useVendors, linkLots, decline, blockVendor, unblock, addBoardMember, removeBoardMember,
   addManager, removeManager, useMaintenance, addMaintenance, removeMaintenance, useRentalCompanies, addRentalCompany, removeRentalCompany, setPastDue,
+  useCoveMembers, addCoveMember, markCoveDues, removeCoveMember, markAllCoveDuesDue,
   type Member, type Vendor, type BoardMember,
 } from "@/lib/members"
 
@@ -33,7 +35,7 @@ const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1)
 
 /**
  * Who can log in and what they can do, so nobody needs the Firebase Console. The board sees every tab; the
- * property manager sees only Lots, to mark lots past due.
+ * property manager sees Lots, to mark lots past due, and Spencer's Cove, to keep its pool and marina members' dues.
  */
 export function Members() {
   return (
@@ -51,7 +53,7 @@ function MembersBody({ user }: { user: User }) {
   const { lots, error: rosterError } = useRoster()
   const board = !!useAccess()?.board
   const asked = new URLSearchParams(location.search).get("tab")
-  const [tab, setTab] = useState(board ? asked ?? "requests" : "lots")
+  const [tab, setTab] = useState(board ? asked ?? "requests" : asked === "cove" ? "cove" : "lots")
 
   if (error === "denied") return <RulesNotPublished />
   if (error || rosterError) return <InlineNotification kind="error" title="Can't load members." subtitle="Check your connection and reload the page." />
@@ -68,19 +70,26 @@ function MembersBody({ user }: { user: User }) {
   return (
     <Tabs value={tab} onValueChange={changeTab}>
       <Stack gap="lg">
-        {board && (
+        {board ? (
           <TabsList aria-label="Members">
             <TabsTrigger value="requests">Requests{pending.length ? ` (${pending.length})` : ""}</TabsTrigger>
             <TabsTrigger value="owners">Owners</TabsTrigger>
             <TabsTrigger value="lots">Lots</TabsTrigger>
+            <TabsTrigger value="cove">Spencer's Cove</TabsTrigger>
             <TabsTrigger value="vendors">Vendors</TabsTrigger>
             <TabsTrigger value="board">Board</TabsTrigger>
             <TabsTrigger value="seen">Last seen</TabsTrigger>
+          </TabsList>
+        ) : (
+          <TabsList aria-label="Members">
+            <TabsTrigger value="lots">Lots</TabsTrigger>
+            <TabsTrigger value="cove">Spencer's Cove</TabsTrigger>
           </TabsList>
         )}
         <TabsContent value="requests"><Requests user={user} members={members} lots={lots} /></TabsContent>
         <TabsContent value="owners"><Owners user={user} members={members} lots={lots} /></TabsContent>
         <TabsContent value="lots"><Lots user={user} members={members} lots={lots} /></TabsContent>
+        <TabsContent value="cove"><CoveMembers user={user} /></TabsContent>
         <TabsContent value="vendors"><Vendors user={user} members={members} /></TabsContent>
         <TabsContent value="board"><Board user={user} /></TabsContent>
         {board && <TabsContent value="seen"><LastSeen members={members} /></TabsContent>}
@@ -282,6 +291,129 @@ function Lots({ user, members, lots }: { user: User; members: Member[]; lots: Lo
       <Text tone="muted">
         Bylaws 3.1.6: an owner more than 30 days behind on assessments can't vote. While a lot is marked, its owners can't file a proxy, and the roll call won't take its vote. Only board members, the property manager and the lot's own linked owners can see this.
       </Text>
+    </Stack>
+  )
+}
+
+/**
+ * Spencer's Cove, the neighboring community, has pool and marina members. The property manager (or the board) lists
+ * them by email and marks whether their dues are up to date; while they are, they can log in and see the code.
+ */
+function CoveMembers({ user }: { user: User }) {
+  const phone = usePhone()
+  const { coveMembers, error } = useCoveMembers()
+  const [email, setEmail] = useState("")
+  const [name, setName] = useState("")
+  const [address, setAddress] = useState("")
+  const [paid, setPaid] = useState(true)
+  const [removing, setRemoving] = useState<string | null>(null)
+  const [newYear, setNewYear] = useState(false)
+
+  if (error === "denied") return <RulesNotPublished />
+  if (error) return <InlineNotification kind="error" title="Can't load Spencer's Cove members." subtitle="Check your connection and reload the page." />
+  if (!coveMembers) return <InlineLoading description="Loading Spencer's Cove members" />
+
+  const valid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
+  const already = coveMembers.some((m) => m.email === emailKey(email))
+  const current = coveMembers.filter((m) => m.upToDate)
+  const removingWho = coveMembers.find((m) => m.email === removing)
+
+  return (
+    <Stack gap="lg">
+      {coveMembers.length === 0 ? (
+        <EmptyState
+          size="sm"
+          pictogram={Group}
+          title="No Spencer's Cove members yet"
+          description="Add each Spencer's Cove pool and marina member's email. While their dues are marked up to date, they can log in and see the code."
+        />
+      ) : (
+        <ContainedList
+          label={`Spencer's Cove members: ${current.length} of ${coveMembers.length} up to date`}
+          action={current.length > 0 ? <Button size="sm" variant="ghost" onClick={() => setNewYear(true)}>Start a new dues year</Button> : undefined}
+        >
+          {coveMembers.map((m) => (
+            <ContainedListItem
+              key={m.email}
+              icon={Swim}
+              tone={m.upToDate ? "neutral" : "warning"}
+              subtitle={[
+                m.name && m.email,
+                m.address,
+                m.markedBy && `${m.upToDate ? "Marked up to date" : "Marked not up to date"} by ${m.markedBy} ${day(m.markedAt)}`,
+              ].filter(Boolean).join(" · ")}
+              action={
+                <Inline gap="md" wrap>
+                  <Toggle
+                    size="sm"
+                    label="Dues up to date"
+                    stateText={{ on: "Yes", off: "No" }}
+                    checked={m.upToDate}
+                    onCheckedChange={(v) => markCoveDues(user, m.email, v)}
+                  />
+                  <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(m.email)}>Remove</Button>
+                </Inline>
+              }
+            >
+              {m.name || m.email}
+            </ContainedListItem>
+          ))}
+        </ContainedList>
+      )}
+      <Stack gap="md">
+        <Heading level={2}>Add a Spencer's Cove member</Heading>
+        <form
+          className="flex flex-col gap-2 sm:flex-row sm:items-end"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!valid || already) return
+            await addCoveMember(user, email, name.trim(), address.trim(), paid)
+            toast({ kind: "success", title: `${name.trim() || emailKey(email)} added to Spencer's Cove members` })
+            setEmail("")
+            setName("")
+            setAddress("")
+            setPaid(true)
+          }}
+        >
+          <TextInput className="w-full sm:flex-1" label="Name" optional maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+          <TextInput className="w-full sm:flex-1" label="Address" optional maxLength={120} value={address} onChange={(e) => setAddress(e.target.value)} />
+          <TextInput
+            className="w-full sm:flex-1"
+            label="Email"
+            type="email"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <Button type="submit" variant="secondary" size={phone ? "xl" : "md"} fullWidth={phone} disabled={!valid || already}>Add member</Button>
+        </form>
+        <Checkbox label="Dues are up to date" checked={paid} onCheckedChange={(c) => setPaid(c === true)} />
+        {already && <Text tone="muted">{`${emailKey(email)} is already a Spencer's Cove member.`}</Text>}
+        <Text tone="muted">
+          They log in with this email and see only the pool and marina code: the code now and the ones coming up. Turn off Dues up to date when someone falls behind, and they stop seeing it right away. Only board members and the property manager see this list.
+        </Text>
+      </Stack>
+      <ConfirmModal
+        open={removing !== null}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title="Remove Spencer's Cove member?"
+        description={`${removingWho?.name || removing || ""} can't see the pool and marina code anymore.`}
+        confirmLabel="Remove member"
+        danger
+        onConfirm={() => removing && removeCoveMember(removing)}
+      />
+      <ConfirmModal
+        open={newYear}
+        onOpenChange={setNewYear}
+        title="Start a new dues year?"
+        description={`All ${current.length} members marked up to date are marked not up to date, and stop seeing the code until you mark each one again as they pay.`}
+        confirmLabel="Mark everyone not up to date"
+        danger
+        onConfirm={async () => {
+          await markAllCoveDuesDue(user, current.map((m) => m.email))
+          toast({ kind: "success", title: "Everyone marked not up to date" })
+        }}
+      />
     </Stack>
   )
 }
