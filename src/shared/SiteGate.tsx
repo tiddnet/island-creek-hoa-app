@@ -13,7 +13,7 @@ import { EmailLogin } from "@/shared/EmailLogin"
 import { AskToLink } from "@/shared/AskToLink"
 import { useUser, logOut } from "@/lib/auth"
 import { useIsBoard, useIsManager, useIsMaintenance, useIsRentalCompany } from "@/lib/projects"
-import { useMyMember, stampVisit } from "@/lib/members"
+import { useMyMember, useMyCoveMembership, stampVisit } from "@/lib/members"
 
 const base = import.meta.env.BASE_URL
 
@@ -22,9 +22,12 @@ const base = import.meta.env.BASE_URL
  * property manager: projects, bids, lot standing and the board's library folders. `board` alone: settings, proxies,
  * board membership, owner approvals, awards. `owner`: an owner the board approved, who can vote and file proxies.
  * `maintenance` and `rentalCompany` aren't members: they're let in only on the pool code and contractor pages
- * (SiteGate `services`).
+ * (SiteGate `services`). `coveMember` is a Spencer's Cove pool and marina member whose dues are marked up to date: let
+ * in only on the pool code page (SiteGate `pool`).
  */
-export type Access = { user: User; board: boolean; manager: boolean; staff: boolean; owner: boolean; maintenance: boolean; rentalCompany: boolean }
+export type Access = {
+  user: User; board: boolean; manager: boolean; staff: boolean; owner: boolean; maintenance: boolean; rentalCompany: boolean; coveMember: boolean
+}
 const AccessContext = createContext<Access | null>(null)
 export const useAccess = () => useContext(AccessContext)
 
@@ -33,17 +36,18 @@ export const useAccess = () => useContext(AccessContext)
  * confirmed on the Members page. This shows the login, or the ask to be confirmed, until then.
  * firestore.rules (isMember) and the bridge enforce the same thing; this only explains it.
  */
-export function SiteGate({ services = false, children }: { services?: boolean; children: React.ReactNode }) {
+export function SiteGate({ services = false, pool = false, children }: { services?: boolean; pool?: boolean; children: React.ReactNode }) {
   const user = useUser()
   const board = useIsBoard(user)
   const manager = useIsManager(user)
   const maintenance = useIsMaintenance(user)
   const rentalCompany = useIsRentalCompany(user)
+  const cove = useMyCoveMembership(user)
   const { member, error } = useMyMember(user)
   // For the board's "Last seen" on the Members page.
   useEffect(() => { if (user) stampVisit(user) }, [user])
 
-  const checking = board === undefined || manager === undefined || maintenance === undefined || rentalCompany === undefined
+  const checking = board === undefined || manager === undefined || maintenance === undefined || rentalCompany === undefined || cove === undefined
   if (user === undefined || (user && (checking || (!board && !manager && member === undefined && !error)))) {
     return <Outside><InlineLoading description="Checking login" /></Outside>
   }
@@ -64,9 +68,9 @@ export function SiteGate({ services = false, children }: { services?: boolean; c
   }
   const access: Access = {
     user, board: !!board, manager: !!manager, staff: !!(board || manager), owner: member?.status === "approved",
-    maintenance: !!maintenance, rentalCompany: !!rentalCompany,
+    maintenance: !!maintenance, rentalCompany: !!rentalCompany, coveMember: !!cove?.upToDate,
   }
-  if (board || manager || member?.status === "approved" || (services && (maintenance || rentalCompany))) {
+  if (board || manager || member?.status === "approved" || (services && (maintenance || rentalCompany)) || (pool && cove?.upToDate)) {
     return <AccessContext.Provider value={access}>{children}</AccessContext.Provider>
   }
   // Maintenance and rental companies have two pages: the code and the contractors. Anywhere else, point them there.
@@ -84,6 +88,28 @@ export function SiteGate({ services = false, children }: { services?: boolean; c
             </ButtonSet>
           }
         />
+      </Outside>
+    )
+  }
+  // Spencer's Cove members have one page, the code, and only while their dues are marked up to date.
+  if (cove) {
+    return (
+      <Outside>
+        {cove.upToDate ? (
+          <EmptyState
+            pictogram={Unlock_01}
+            title="Your login opens the pool and marina code"
+            description={`${user.email} is set up as a Spencer's Cove pool and marina member. The rest of the site is for Island Creek owners and the board.`}
+            action={<Button asChild><Link href={`${base}codes.html`}>Open pool and marina code</Link></Button>}
+          />
+        ) : (
+          <EmptyState
+            pictogram={Lock_01}
+            title="Your Spencer's Cove dues aren't marked up to date"
+            description={`The pool and marina code opens for ${user.email} once the property manager marks your pool and marina dues as paid. Already paid? Ask the property manager to check.`}
+            action={<Button variant="secondary" onClick={() => logOut()}>Log out</Button>}
+          />
+        )}
       </Outside>
     )
   }

@@ -9,7 +9,7 @@ import { SiteGate } from "@/shared/SiteGate"
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <TooltipProvider>
-      <SiteGate services>
+      <SiteGate services pool>
         <Codes />
       </SiteGate>
       <Toaster />

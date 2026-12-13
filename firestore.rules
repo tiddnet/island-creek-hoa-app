@@ -8,8 +8,8 @@ rules_version = '2';
 //     (boardMembers/{email}) and owners the board has approved on the Members page (members/{uid}).
 //   - Projects, bids, members and lot standing are for board members.
 //   - Contact info owners chose to share (contacts) is for board members and confirmed owners.
-//   - The pool and marina code (poolCodes) is for members and rental companies; the board, the property
-//     manager and maintenance change it, and each change is logged (codeLog).
+//   - The pool and marina code (poolCodes) is for members, rental companies and Spencer's Cove pool members whose
+//     dues are up to date; the board, the property manager and maintenance change it, and each change is logged (codeLog).
 //   - A bid page (bidRequests) is for anyone logged in with a verified email, so a vendor the board sends
 //     the link to can read the scope and send a bid without being a member.
 // Nothing is readable without logging in. The roster is written only by scripts/seed_roster.py and the bridge's weekly refresh,
@@ -50,6 +50,12 @@ service cloud.firestore {
     }
     function isRentalCompany() {
       return listedIn('pmcs');
+    }
+    // Spencer's Cove (the neighboring community) pool and marina members (coveMembers/{email}). The board or the property
+    // manager adds them and marks whether their dues are up to date; only then do they see the code. Nothing else.
+    function isCoveMember() {
+      return listedIn('coveMembers')
+        && get(/databases/$(database)/documents/coveMembers/$(request.auth.token.email.lower())).data.get('upToDate', false) == true;
     }
     // Who keeps the code: changes it, plans the next ones and reads the log.
     function keepsCode() {
@@ -152,8 +158,29 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Spencer's Cove pool and marina members. The board and the property manager add, mark and remove them; each
+    // person can read their own entry (so the site can say whether their dues are marked up to date).
+    match /coveMembers/{email} {
+      function marked(d) {
+        return d.upToDate is bool && d.markedBy == request.auth.token.email && d.markedAt == request.time;
+      }
+      allow get: if (verifiedEmail() && request.auth.token.email.lower() == email) || isStaff();
+      allow list: if isStaff();
+      allow create: if isStaff() && email == email.lower() && email.matches('[^@ ]+@[^@ ]+[.][^@ ]+')
+        && request.resource.data.keys().hasOnly(['name', 'address', 'upToDate', 'addedBy', 'addedAt', 'markedBy', 'markedAt'])
+        && str(request.resource.data, 'name', 0, 120)
+        && (!('address' in request.resource.data) || str(request.resource.data, 'address', 0, 120))
+        && request.resource.data.addedBy == request.auth.token.email
+        && request.resource.data.addedAt == request.time
+        && marked(request.resource.data);
+      allow update: if isStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['upToDate', 'markedBy', 'markedAt'])
+        && marked(request.resource.data);
+      allow delete: if isStaff();
+    }
+
     // The pool and marina code (one code for both gates). poolCodes/{YYYY-MM-DD} is the code from that day until
-    // the next one starts. Owners and rental companies read it; the board, the property manager and maintenance
+    // the next one starts. Owners, rental companies and up-to-date Spencer's Cove members read it; the board, the property manager and maintenance
     // change it. Every change comes with a new codeLog entry in the same write (logId), so the log is complete.
     // A code is never deleted, only marked removed, so its history stays.
     match /poolCodes/{day} {
@@ -178,7 +205,7 @@ service cloud.firestore {
           && d.updatedBy == request.auth.token.email && d.updatedAt == request.time
           && d.logId is string && logged(d) && setNowOrKept(d);
       }
-      allow read: if keepsCode() || isMember() || isRentalCompany();
+      allow read: if keepsCode() || isMember() || isRentalCompany() || isCoveMember();
       allow create, update: if keepsCode() && valid(request.resource.data);
       allow delete: if false;
     }
