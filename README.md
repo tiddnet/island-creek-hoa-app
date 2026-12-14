@@ -99,11 +99,14 @@ scripts/seed_roster.py  One-time (or re-run-on-change) roster loader, reads
 - **`maintenance/{email}`, `pmcs/{email}`** — maintenance and rental companies (PMCs),
   added by the board on Members -> Board. They log in but see only `codes.html`.
 - **`coveMembers/{email}`** — Spencer's Cove (the neighboring community) pool and marina
-  members: `name`, optional `address`, `upToDate`, and who marked it when. The board or the
-  property manager adds them and marks their dues on Members -> Spencer's Cove. While
-  `upToDate` is true they log in and see only `codes.html`; turning it off cuts them off.
+  members: `name`, optional `address`, `paidThrough` (YYYY-MM-DD, or empty for not paid), and
+  who set it when. The board or the property manager adds them and sets the date on Members ->
+  Spencer's Cove. Until that day ends they log in and see only `codes.html`, and only the codes
+  that start on or before that date.
 - **`poolCodes/{YYYY-MM-DD}`** — the pool and marina code from that day until the next
-  one. Members, rental companies and up-to-date Spencer's Cove members read it; the board, property manager and maintenance
+  one (`startsOn` repeats the date, so a Spencer's Cove member's query can be limited to it;
+  older codes get it when the board, property manager or maintenance opens the page). Members
+  and rental companies read it, Spencer's Cove members only the codes their dues cover; the board, property manager and maintenance
   change it. Never deleted (`removed: true`). The codes are never in this repository.
 - **`codeLog/{id}`** — every code change and every "set at the gates", written in the
   same batch as the change (the rules check it). Can't be edited or deleted. Read by the

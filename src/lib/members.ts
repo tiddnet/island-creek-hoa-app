@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react"
 import {
-  collection, collectionGroup, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, type Timestamp,
+  collection, collectionGroup, doc, onSnapshot, setDoc, updateDoc, deleteDoc, serverTimestamp, type Timestamp,
 } from "firebase/firestore"
 import type { User } from "firebase/auth"
 import { db } from "@/lib/firebase"
 import { emailKey } from "@/lib/projects"
+import { toIso } from "@/lib/dates"
 import { newBatch, dropContact, followLots } from "@/lib/contacts"
 
 /**
@@ -17,8 +18,8 @@ import { newBatch, dropContact, followLots } from "@/lib/contacts"
  * - boardMembers/{email}: the board. The first one is added in the Firebase Console.
  * - managers/{email}: the property manager, added by the board.
  * - maintenance/{email}, pmcs/{email}: maintenance and rental companies, who see only the pool and marina code.
- * - coveMembers/{email}: Spencer's Cove pool and marina members. They see the pool and marina code while the board
- *   or the property manager has them marked up to date on dues.
+ * - coveMembers/{email}: Spencer's Cove pool and marina members. They see the pool and marina codes up to the date the
+ *   board or the property manager has their dues paid through.
  * - lotStanding/{address}: assessments more than 30 days past due, so the lot can't vote (bylaws 3.1.6).
  *
  * One vote per lot (bylaws 3.1.1): several logins can be linked to one lot (co-owners), but the lot
@@ -167,13 +168,14 @@ export const removeRentalCompany = (email: string) => deleteDoc(doc(db, "pmcs", 
 
 /**
  * coveMembers/{email}: a Spencer's Cove (the neighboring community) pool and marina member. The board or the property
- * manager adds them and marks whether their dues are up to date; while they are, they see the code now and coming up.
+ * manager adds them and sets the date their dues are paid through (`paidThrough`, YYYY-MM-DD, or "" for not paid). Until
+ * that day ends, they see the codes that start on or before it.
  */
 export type CoveMember = {
   email: string
   name?: string
   address?: string
-  upToDate: boolean
+  paidThrough: string
   addedBy?: string
   addedAt?: Timestamp
   markedBy?: string
@@ -210,23 +212,19 @@ export function useMyCoveMembership(user: User | null | undefined) {
   return value
 }
 
-const marked = (by: User, upToDate: boolean) => ({ upToDate, markedBy: by.email, markedAt: serverTimestamp() })
+/** Are their dues paid through today or later? Dates are YYYY-MM-DD, so they compare as text. */
+export const duesCurrent = (m: Pick<CoveMember, "paidThrough"> | null | undefined, today = toIso(new Date())) =>
+  !!m?.paidThrough && m.paidThrough >= today
 
-export const addCoveMember = (by: User, email: string, name: string, address: string, upToDate: boolean) =>
+const marked = (by: User, paidThrough: string) => ({ paidThrough, markedBy: by.email, markedAt: serverTimestamp() })
+
+export const addCoveMember = (by: User, email: string, name: string, address: string, paidThrough: string) =>
   setDoc(doc(db, "coveMembers", emailKey(email)), {
-    name, ...(address ? { address } : {}), addedBy: by.email, addedAt: serverTimestamp(), ...marked(by, upToDate),
+    name, ...(address ? { address } : {}), addedBy: by.email, addedAt: serverTimestamp(), ...marked(by, paidThrough),
   })
-export const markCoveDues = (by: User, email: string, upToDate: boolean) => updateDoc(doc(db, "coveMembers", email), marked(by, upToDate))
+/** Sets the date their dues are paid through; "" marks them not paid. */
+export const setPaidThrough = (by: User, email: string, paidThrough: string) => updateDoc(doc(db, "coveMembers", email), marked(by, paidThrough))
 export const removeCoveMember = (email: string) => deleteDoc(doc(db, "coveMembers", email))
-
-/** A new dues year: marks every member not up to date at once, so each one is marked again as they pay. */
-export async function markAllCoveDuesDue(by: User, emails: string[]) {
-  for (let i = 0; i < emails.length; i += 400) {
-    const batch = writeBatch(db)
-    for (const e of emails.slice(i, i + 400)) batch.update(doc(db, "coveMembers", e), marked(by, false))
-    await batch.commit()
-  }
-}
 
 /** Board: every lot's standing. Owners can read only their own lots'. */
 export function useStanding(enabled: boolean) {

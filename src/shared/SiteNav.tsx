@@ -20,7 +20,7 @@ const pages = [
 const isMember = (a: Access | null) => !a || a.staff || a.owner
 
 /** A Spencer's Cove member and nothing else: they see only the pool code. */
-const coveOnly = (a: Access | null) => !!a && a.coveMember && !a.staff && !a.owner && !a.maintenance && !a.rentalCompany
+const coveOnly = (a: Access | null) => !!a && !!a.coveThrough && !a.staff && !a.owner && !a.maintenance && !a.rentalCompany
 
 const shows = (f: (typeof pages)[number]["for"], a: Access | null) =>
   f === "pool" ||

@@ -13,7 +13,8 @@ import { EmailLogin } from "@/shared/EmailLogin"
 import { AskToLink } from "@/shared/AskToLink"
 import { useUser, logOut } from "@/lib/auth"
 import { useIsBoard, useIsManager, useIsMaintenance, useIsRentalCompany } from "@/lib/projects"
-import { useMyMember, useMyCoveMembership, stampVisit } from "@/lib/members"
+import { useMyMember, useMyCoveMembership, duesCurrent, stampVisit } from "@/lib/members"
+import { formatDay } from "@/lib/dates"
 
 const base = import.meta.env.BASE_URL
 
@@ -22,11 +23,12 @@ const base = import.meta.env.BASE_URL
  * property manager: projects, bids, lot standing and the board's library folders. `board` alone: settings, proxies,
  * board membership, owner approvals, awards. `owner`: an owner the board approved, who can vote and file proxies.
  * `maintenance` and `rentalCompany` aren't members: they're let in only on the pool code and contractor pages
- * (SiteGate `services`). `coveMember` is a Spencer's Cove pool and marina member whose dues are marked up to date: let
- * in only on the pool code page (SiteGate `pool`).
+ * (SiteGate `services`). `coveThrough` is set for a Spencer's Cove pool and marina member whose dues are paid through
+ * today or later: the date they're paid through. They're let in only on the pool code page (SiteGate `pool`), and see the
+ * codes that start on or before that date.
  */
 export type Access = {
-  user: User; board: boolean; manager: boolean; staff: boolean; owner: boolean; maintenance: boolean; rentalCompany: boolean; coveMember: boolean
+  user: User; board: boolean; manager: boolean; staff: boolean; owner: boolean; maintenance: boolean; rentalCompany: boolean; coveThrough?: string
 }
 const AccessContext = createContext<Access | null>(null)
 export const useAccess = () => useContext(AccessContext)
@@ -68,9 +70,9 @@ export function SiteGate({ services = false, pool = false, children }: { service
   }
   const access: Access = {
     user, board: !!board, manager: !!manager, staff: !!(board || manager), owner: member?.status === "approved",
-    maintenance: !!maintenance, rentalCompany: !!rentalCompany, coveMember: !!cove?.upToDate,
+    maintenance: !!maintenance, rentalCompany: !!rentalCompany, coveThrough: duesCurrent(cove) ? cove!.paidThrough : undefined,
   }
-  if (board || manager || member?.status === "approved" || (services && (maintenance || rentalCompany)) || (pool && cove?.upToDate)) {
+  if (board || manager || member?.status === "approved" || (services && (maintenance || rentalCompany)) || (pool && duesCurrent(cove))) {
     return <AccessContext.Provider value={access}>{children}</AccessContext.Provider>
   }
   // Maintenance and rental companies have two pages: the code and the contractors. Anywhere else, point them there.
@@ -91,11 +93,11 @@ export function SiteGate({ services = false, pool = false, children }: { service
       </Outside>
     )
   }
-  // Spencer's Cove members have one page, the code, and only while their dues are marked up to date.
+  // Spencer's Cove members have one page, the code, and only while their dues are paid.
   if (cove) {
     return (
       <Outside>
-        {cove.upToDate ? (
+        {duesCurrent(cove) ? (
           <EmptyState
             pictogram={Unlock_01}
             title="Your login opens the pool and marina code"
@@ -105,8 +107,8 @@ export function SiteGate({ services = false, pool = false, children }: { service
         ) : (
           <EmptyState
             pictogram={Lock_01}
-            title="Your Spencer's Cove dues aren't marked up to date"
-            description={`The pool and marina code opens for ${user.email} once the property manager marks your pool and marina dues as paid. Already paid? Ask the property manager to check.`}
+            title={cove.paidThrough ? `Your Spencer's Cove dues were paid through ${formatDay(cove.paidThrough)}` : "Your Spencer's Cove dues aren't marked paid"}
+            description={`The pool and marina code opens for ${user.email} once the property manager records your pool and marina dues. Already paid? Ask the property manager to check.`}
             action={<Button variant="secondary" onClick={() => logOut()}>Log out</Button>}
           />
         )}
