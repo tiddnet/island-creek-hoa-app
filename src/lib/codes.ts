@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { collection, doc, onSnapshot, query, orderBy, limit, writeBatch, serverTimestamp, type Timestamp } from "firebase/firestore"
+import { collection, doc, onSnapshot, query, where, orderBy, limit, writeBatch, updateDoc, serverTimestamp, type Timestamp } from "firebase/firestore"
 import type { User } from "firebase/auth"
 import { db } from "@/lib/firebase"
 import { toIso } from "@/lib/dates"
@@ -7,17 +7,19 @@ import { toIso } from "@/lib/dates"
 /**
  * The pool and marina code: one code for both gates, changed on a monthly rotation (see firestore.rules).
  *
- * - poolCodes/{YYYY-MM-DD}: the code from that day until the next one starts. Usually the 1st of a month, but
+ * - poolCodes/{YYYY-MM-DD}: the code from that day (also kept as `startsOn`) until the next one starts. Usually the 1st of a month, but
  *   maintenance can change it any day. `setAt`/`setBy` say when someone actually reset the keypads to it.
  *   A removed code keeps its record with `removed: true`, so the log always matches.
  * - codeLog/{auto}: every change, written in the same batch as the change itself (the rules check that), and
  *   never edited or removed. Board, property manager and maintenance read it.
  *
- * Owners and rental companies read the schedule. The codes themselves never go in this repository: it's public.
+ * Owners and rental companies read the schedule; Spencer's Cove members read the codes that start on or before the date
+ * their dues are paid through. The codes themselves never go in this repository: it's public.
  */
 export type PoolCode = {
   id: string
   code: string
+  startsOn?: string
   note?: string
   removed?: boolean
   updatedBy: string
@@ -28,16 +30,21 @@ export type PoolCode = {
 export type LogAction = "added" | "changed" | "removed" | "set"
 export type LogEntry = { id: string; action: LogAction; startsOn: string; code: string; by: string; at?: Timestamp }
 
-/** The codes that are in use or planned: removed ones are left out. Oldest first. */
-export function usePoolCodes() {
+/**
+ * The codes that are in use or planned: removed ones are left out. Oldest first. `through` limits them to codes that start
+ * on or before that date (a Spencer's Cove member's dues). For someone who keeps the code (`keeper`), codes saved before
+ * `startsOn` existed get it added, so Spencer's Cove members can see them.
+ */
+export function usePoolCodes({ through, keeper = false }: { through?: string; keeper?: boolean } = {}) {
   const [codes, setCodes] = useState<PoolCode[] | undefined>(undefined)
   const [error, setError] = useState<false | "denied" | "failed">(false)
   useEffect(
     () =>
       onSnapshot(
-        collection(db, "poolCodes"),
+        through ? query(collection(db, "poolCodes"), where("startsOn", "<=", through)) : collection(db, "poolCodes"),
         (s) => {
           setError(false)
+          if (keeper) for (const d of s.docs) if (!d.get("startsOn")) void updateDoc(d.ref, { startsOn: d.id }).catch(() => {})
           setCodes(
             s.docs
               .map((d) => ({ ...(d.data({ serverTimestamps: "estimate" }) as Omit<PoolCode, "id">), id: d.id }))
@@ -47,7 +54,7 @@ export function usePoolCodes() {
         },
         (e) => setError(e.code === "permission-denied" ? "denied" : "failed"),
       ),
-    [],
+    [through, keeper],
   )
   return { codes, error }
 }
@@ -91,6 +98,7 @@ export async function saveCodes(by: User, changes: Change[], existing: PoolCode[
     batch.set(log, { action: c.action, startsOn: c.startsOn, code: c.code, by: by.email, at: serverTimestamp() })
     batch.set(doc(db, "poolCodes", c.startsOn), {
       code: c.code,
+      startsOn: c.startsOn,
       note: c.note ?? prev?.note ?? "",
       removed: c.action === "removed",
       updatedBy: by.email,
@@ -112,7 +120,7 @@ export async function markSet(by: User, c: PoolCode) {
   const batch = writeBatch(db)
   const log = doc(collection(db, "codeLog"))
   batch.set(log, { action: "set", startsOn: c.id, code: c.code, by: by.email, at: serverTimestamp() })
-  batch.update(doc(db, "poolCodes", c.id), { setBy: by.email, setAt: serverTimestamp(), logId: log.id, updatedBy: by.email, updatedAt: serverTimestamp() })
+  batch.update(doc(db, "poolCodes", c.id), { startsOn: c.id, setBy: by.email, setAt: serverTimestamp(), logId: log.id, updatedBy: by.email, updatedAt: serverTimestamp() })
   await batch.commit()
 }
 

@@ -54,7 +54,9 @@ export function Codes() {
 function CodesBody() {
   const access = useAccess()
   const keeper = !!access && (access.staff || access.maintenance)
-  const { codes, error } = usePoolCodes()
+  // A Spencer's Cove member (and nothing more) sees only the codes their dues cover.
+  const through = access && !keeper && !access.owner && !access.rentalCompany ? access.coveThrough : undefined
+  const { codes, error } = usePoolCodes({ through, keeper })
   const [editing, setEditing] = useState<PoolCode | "new" | null>(null)
   const [pasting, setPasting] = useState(false)
   const [changingNow, setChangingNow] = useState(false)
@@ -105,7 +107,9 @@ function CodesBody() {
               size="sm"
               pictogram={CalendarDate}
               title="No codes planned yet"
-              description={keeper ? "Add the next code, or paste the whole rotation, so rental companies can plan ahead." : "The code above stays in effect until a new one is posted."}
+              description={keeper ? "Add the next code, or paste the whole rotation, so rental companies can plan ahead."
+                : through ? `No codes planned through ${formatDay(through)}, when your dues end. The code above stays in effect until then.`
+                : "The code above stays in effect until a new one is posted."}
             />
           </>
         ) : (
@@ -128,6 +132,7 @@ function CodesBody() {
           </ContainedList>
         )}
         {!keeper && <Text tone="muted">Each code starts at midnight on its date. The board may change a code before then; this page always shows the latest.</Text>}
+        {through && <Text tone="muted">{`Your Spencer's Cove dues are paid through ${formatDay(through)}, so you see the codes up to then. Later codes show here once the property manager records your next dues.`}</Text>}
       </Stack>
 
       {keeper && <ChangeLog />}

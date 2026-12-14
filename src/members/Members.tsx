@@ -1,13 +1,13 @@
 import { useState } from "react"
 import type { User } from "firebase/auth"
 import { PageHeader } from "@/components/vita/page-header"
-import { Container, Stack, Inline } from "@/components/vita/layout"
+import { Container, Stack } from "@/components/vita/layout"
 import { Heading, Text } from "@/components/vita/text"
 import { Button, ButtonSet } from "@/components/vita/button"
 import { TextInput } from "@/components/vita/text-input"
 import { MultiSelect } from "@/components/vita/dropdown"
 import { Toggle } from "@/components/vita/toggle"
-import { Checkbox } from "@/components/vita/checkbox"
+import { DatePicker, type DatePreset } from "@/components/vita/date-picker"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/vita/tabs"
 import { ContainedList, ContainedListItem } from "@/components/vita/contained-list"
 import { StatusIndicator } from "@/components/vita/status-indicator"
@@ -16,18 +16,19 @@ import { InlineNotification, toast } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction, ConfirmModal } from "@/components/vita/modal"
 import { usePhone } from "@/components/vita/hooks/use-media"
-import { User as UserIcon, UserAdmin, UserFollow, Enterprise, Home, Tools, Building, Swim } from "@/components/vita/icons"
+import { User as UserIcon, UserAdmin, UserFollow, Enterprise, Home, Tools, Building, Swim, Edit } from "@/components/vita/icons"
 import { Group, Handshake, Collaboration } from "@/components/vita/pictograms"
 import { SiteNav } from "@/shared/SiteNav"
 import { BoardGate } from "@/shared/BoardGate"
 import { useAccess } from "@/shared/SiteGate"
 import { useRoster, type Lot } from "@/lib/meeting"
 import { useProjects, emailKey } from "@/lib/projects"
+import { formatDay, toIso, fromIso } from "@/lib/dates"
 import {
   useMembers, useBoardMembers, useManagers, useVisits, useStanding, useVendors, linkLots, decline, blockVendor, unblock, addBoardMember, removeBoardMember,
   addManager, removeManager, useMaintenance, addMaintenance, removeMaintenance, useRentalCompanies, addRentalCompany, removeRentalCompany, setPastDue,
-  useCoveMembers, addCoveMember, markCoveDues, removeCoveMember, markAllCoveDuesDue,
-  type Member, type Vendor, type BoardMember,
+  useCoveMembers, addCoveMember, setPaidThrough, removeCoveMember, duesCurrent,
+  type Member, type Vendor, type BoardMember, type CoveMember,
 } from "@/lib/members"
 
 const day = (m: { toDate(): Date } | undefined) => m?.toDate().toLocaleDateString("en-US", { month: "short", day: "numeric" })
@@ -295,9 +296,25 @@ function Lots({ user, members, lots }: { user: User; members: Member[]; lots: Lo
   )
 }
 
+/** The dates the property manager most often picks: the end of this month, of next month, and of the next pool season. */
+function duesPresets(): DatePreset[] {
+  const now = new Date()
+  const endOf = (y: number, m: number) => new Date(y, m + 1, 0)
+  const season = endOf(now.getMonth() > 9 ? now.getFullYear() + 1 : now.getFullYear(), 9)
+  return [
+    { label: "End of this month", date: () => endOf(now.getFullYear(), now.getMonth()) },
+    { label: "End of next month", date: () => endOf(now.getFullYear(), now.getMonth() + 1) },
+    { label: `End of the ${season.getFullYear()} season`, date: () => season },
+  ]
+}
+
+const paidText = (paidThrough: string, today: string) =>
+  !paidThrough ? "Not paid" : paidThrough >= today ? `Paid through ${formatDay(paidThrough)}` : `Paid through ${formatDay(paidThrough)}, ended`
+
 /**
  * Spencer's Cove, the neighboring community, has pool and marina members. The property manager (or the board) lists
- * them by email and marks whether their dues are up to date; while they are, they can log in and see the code.
+ * them by email and sets the date their dues are paid through; until then, they can log in and see the codes that start
+ * on or before that date.
  */
 function CoveMembers({ user }: { user: User }) {
   const phone = usePhone()
@@ -305,17 +322,18 @@ function CoveMembers({ user }: { user: User }) {
   const [email, setEmail] = useState("")
   const [name, setName] = useState("")
   const [address, setAddress] = useState("")
-  const [paid, setPaid] = useState(true)
+  const [paidThrough, setPaidThroughDate] = useState<Date | undefined>(undefined)
+  const [editing, setEditing] = useState<CoveMember | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
-  const [newYear, setNewYear] = useState(false)
 
   if (error === "denied") return <RulesNotPublished />
   if (error) return <InlineNotification kind="error" title="Can't load Spencer's Cove members." subtitle="Check your connection and reload the page." />
   if (!coveMembers) return <InlineLoading description="Loading Spencer's Cove members" />
 
+  const today = toIso(new Date())
   const valid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
   const already = coveMembers.some((m) => m.email === emailKey(email))
-  const current = coveMembers.filter((m) => m.upToDate)
+  const paidUp = coveMembers.filter((m) => duesCurrent(m, today)).length
   const removingWho = coveMembers.find((m) => m.email === removing)
 
   return (
@@ -325,34 +343,26 @@ function CoveMembers({ user }: { user: User }) {
           size="sm"
           pictogram={Group}
           title="No Spencer's Cove members yet"
-          description="Add each Spencer's Cove pool and marina member's email. While their dues are marked up to date, they can log in and see the code."
+          description="Add each Spencer's Cove pool and marina member's email and the date their dues are paid through. Until then, they can log in and see the codes."
         />
       ) : (
-        <ContainedList
-          label={`Spencer's Cove members: ${current.length} of ${coveMembers.length} up to date`}
-          action={current.length > 0 ? <Button size="sm" variant="ghost" onClick={() => setNewYear(true)}>Start a new dues year</Button> : undefined}
-        >
+        <ContainedList label={`Spencer's Cove members: ${paidUp} of ${coveMembers.length} paid`}>
           {coveMembers.map((m) => (
             <ContainedListItem
               key={m.email}
               icon={Swim}
-              tone={m.upToDate ? "neutral" : "warning"}
+              tone={duesCurrent(m, today) ? "neutral" : "warning"}
               subtitle={[
+                paidText(m.paidThrough, today),
                 m.name && m.email,
                 m.address,
-                m.markedBy && `${m.upToDate ? "Marked up to date" : "Marked not up to date"} by ${m.markedBy} ${day(m.markedAt)}`,
+                m.markedBy && `Set by ${m.markedBy} ${day(m.markedAt)}`,
               ].filter(Boolean).join(" · ")}
               action={
-                <Inline gap="md" wrap>
-                  <Toggle
-                    size="sm"
-                    label="Dues up to date"
-                    stateText={{ on: "Yes", off: "No" }}
-                    checked={m.upToDate}
-                    onCheckedChange={(v) => markCoveDues(user, m.email, v)}
-                  />
+                <ButtonSet>
+                  <Button size="sm" variant="ghost" icon={Edit} onClick={() => setEditing(m)}>Change dues</Button>
                   <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(m.email)}>Remove</Button>
-                </Inline>
+                </ButtonSet>
               }
             >
               {m.name || m.email}
@@ -363,16 +373,16 @@ function CoveMembers({ user }: { user: User }) {
       <Stack gap="md">
         <Heading level={2}>Add a Spencer's Cove member</Heading>
         <form
-          className="flex flex-col gap-2 sm:flex-row sm:items-end"
+          className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end"
           onSubmit={async (e) => {
             e.preventDefault()
             if (!valid || already) return
-            await addCoveMember(user, email, name.trim(), address.trim(), paid)
+            await addCoveMember(user, email, name.trim(), address.trim(), paidThrough ? toIso(paidThrough) : "")
             toast({ kind: "success", title: `${name.trim() || emailKey(email)} added to Spencer's Cove members` })
             setEmail("")
             setName("")
             setAddress("")
-            setPaid(true)
+            setPaidThroughDate(undefined)
           }}
         >
           <TextInput className="w-full sm:flex-1" label="Name" optional maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
@@ -385,14 +395,17 @@ function CoveMembers({ user }: { user: User }) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
+          <DatePicker label="Dues paid through" optional value={paidThrough} onValueChange={setPaidThroughDate} presets={duesPresets()} />
           <Button type="submit" variant="secondary" size={phone ? "xl" : "md"} fullWidth={phone} disabled={!valid || already}>Add member</Button>
         </form>
-        <Checkbox label="Dues are up to date" checked={paid} onCheckedChange={(c) => setPaid(c === true)} />
         {already && <Text tone="muted">{`${emailKey(email)} is already a Spencer's Cove member.`}</Text>}
         <Text tone="muted">
-          They log in with this email and see only the pool and marina code: the code now and the ones coming up. Turn off Dues up to date when someone falls behind, and they stop seeing it right away. Only board members and the property manager see this list.
+          They log in with this email and see only the pool and marina code: every code that starts on or before the date their dues are paid through, until that day ends. For dues paid through June, pick June 30. Leave the date empty if they haven't paid yet. Only board members and the property manager see this list.
         </Text>
       </Stack>
+      <Modal open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <ModalContent size="sm">{editing && <DuesForm key={editing.email} user={user} member={editing} />}</ModalContent>
+      </Modal>
       <ConfirmModal
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
@@ -402,19 +415,27 @@ function CoveMembers({ user }: { user: User }) {
         danger
         onConfirm={() => removing && removeCoveMember(removing)}
       />
-      <ConfirmModal
-        open={newYear}
-        onOpenChange={setNewYear}
-        title="Start a new dues year?"
-        description={`All ${current.length} members marked up to date are marked not up to date, and stop seeing the code until you mark each one again as they pay.`}
-        confirmLabel="Mark everyone not up to date"
-        danger
-        onConfirm={async () => {
-          await markAllCoveDuesDue(user, current.map((m) => m.email))
-          toast({ kind: "success", title: "Everyone marked not up to date" })
-        }}
-      />
     </Stack>
+  )
+}
+
+/** Change the date a Spencer's Cove member's dues are paid through, or mark them not paid. */
+function DuesForm({ user, member }: { user: User; member: CoveMember }) {
+  const [date, setDate] = useState<Date | undefined>(member.paidThrough ? fromIso(member.paidThrough) : undefined)
+  return (
+    <>
+      <ModalHeader
+        title={`Dues for ${member.name || member.email}`}
+        description="They see every code that starts on or before this date, until the day ends."
+      />
+      <ModalBody>
+        <DatePicker label="Dues paid through" value={date} onValueChange={setDate} presets={duesPresets()} helperText="For dues paid through June, pick June 30." />
+      </ModalBody>
+      <ModalFooter>
+        <ModalAction disabled={!date} onAction={() => date && setPaidThrough(user, member.email, toIso(date))}>Save date</ModalAction>
+        {member.paidThrough && <ModalAction variant="secondary" onAction={() => setPaidThrough(user, member.email, "")}>Mark not paid</ModalAction>}
+      </ModalFooter>
+    </>
   )
 }
 

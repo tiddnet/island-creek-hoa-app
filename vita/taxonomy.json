@@ -147,7 +147,7 @@
     "cove-member": {
       "singular": "Spencer's Cove member",
       "plural": "Spencer's Cove members",
-      "definition": "A pool and marina member from Spencer's Cove, the neighboring community. Sees only the pool and marina code, and only while the property manager or the board has their dues marked up to date.",
+      "definition": "A pool and marina member from Spencer's Cove, the neighboring community. Sees only the pool and marina codes that start on or before the date the property manager or the board has their dues paid through, until that day ends.",
       "icon": "Swim"
     },
     "code-log": {
