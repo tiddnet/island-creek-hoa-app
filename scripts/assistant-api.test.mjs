@@ -1,10 +1,11 @@
-// Runs the bridge's pool code email features (apps-script/Code.gs: handleCodeEmail, readCodeInbox, codeEmailRun) against
-// the local Firestore emulator, with made-up people and codes. Never touches live data or a real mailbox.
+// Runs the bridge's assistant API (MCP and plain HTTP, with assistant keys) and the code emails (apps-script/Code.gs)
+// against the local Firestore emulator, with made-up people and codes. Never touches live data or a real mailbox.
 //
-//   npx firebase-tools emulators:exec --only firestore --project demo-iccodes "node scripts/code-mail.test.mjs"
+//   npx firebase-tools emulators:exec --only firestore --project demo-iccodes "node scripts/assistant-api.test.mjs"
 import { readFileSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import vm from "node:vm"
+import { createHash } from "node:crypto"
 
 const PROJECT = "demo-iccodes"
 const FS = "http://127.0.0.1:8080/v1"
@@ -46,18 +47,16 @@ const MailApp = {
   sendEmail: (o) => { quota--; sentMail.push(o) },
   getRemainingDailyQuota: () => quota,
 }
-const replies = []
-let inboxMessages = []
-const GmailApp = {
-  search: () => [{ getMessages: () => inboxMessages.map((m) => ({
-    getId: () => m.id, getFrom: () => m.from, getTo: () => m.to ?? "HOA <hoa+codes@example.com>", getCc: () => "",
-    getSubject: () => m.subject ?? "Pool codes", getPlainBody: () => m.body,
-    getRawContent: () => (m.headers ?? "") + "\r\nSubject: x\r\n\r\n" + m.body,
-    reply: (body, opts) => replies.push({ to: m.from, body, opts }),
-  })) }],
-}
 const UrlFetchApp = {
   fetch(url, o = {}) {
+    if (url.startsWith("https://identitytoolkit.googleapis.com/")) {
+      // The test's ID tokens are "token:<uid>:<email>".
+      const [, uid, em] = JSON.parse(o.payload).idToken.split(":")
+      const text = JSON.stringify({ users: [{ localId: uid, email: em, emailVerified: true }] })
+      return { getResponseCode: () => 200, getContentText: () => text }
+    }
+    // Reads "as the caller" go to the emulator as admin here; firestore.rules are checked in rules.test.mjs.
+    url = url.replace("https://firestore.googleapis.com/v1", FS)
     if (!url.startsWith(FS)) throw new Error("unexpected fetch " + url)
     const r = http(o.method || "get", url, { headers: { Authorization: "Bearer owner" }, body: o.payload })
     return { getResponseCode: () => r.code, getContentText: () => r.text }
@@ -68,39 +67,29 @@ const src = readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "ut
   .replace("const PROJECT_ID = 'island-creek-hoa'", `const PROJECT_ID = '${PROJECT}'`)
   .replace("const FIRESTORE_URL = 'https://firestore.googleapis.com/v1'", `const FIRESTORE_URL = '${FS}'`)
 const ctx = vm.createContext({
-  UrlFetchApp, PropertiesService, MailApp, GmailApp,
+  UrlFetchApp, PropertiesService, MailApp,
   LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
   ScriptApp: { WeekDay: { MONDAY: "MONDAY" }, getOAuthToken: () => "owner" },
-  Utilities: { formatDate: (d) => d.toISOString().slice(0, 10), getUuid: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, "0")}` },
+  Utilities: {
+    formatDate: (d) => d.toISOString().slice(0, 10),
+    getUuid: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, "0")}`,
+    computeDigest: (_, v) => [...createHash("sha256").update(v).digest()].map((b) => (b > 127 ? b - 256 : b)),
+    DigestAlgorithm: { SHA_256: "SHA_256" }, Charset: { UTF_8: "UTF-8" },
+  },
+  ContentService: { createTextOutput: (t) => ({ text: t, setMimeType() { return this } }), MimeType: { JSON: "json" } },
   Session: { getEffectiveUser: () => ({ getEmail: () => "HOA@example.com" }) },
   Logger: { log() {} },
   console,
 })
-vm.runInContext(src + "\n;globalThis.__api = { handleCodeEmail, readCodeInbox, codeEmailRun, parseCodeLine, codeDay, senderAuthenticated, codeInboxAddress, codeRecipients }", ctx)
+vm.runInContext(src + "\n;globalThis.__api = { codeEmailRun, codeDay, codeRecipients, doPost, doGet }", ctx)
 const api = ctx.__api
 
-const gmailAuth = (domain) => `Authentication-Results: mx.google.com;\r\n       dkim=pass header.i=@${domain} header.s=20230601 header.b=abc;\r\n       spf=pass smtp.mailfrom=x@${domain};\r\n       dmarc=pass (p=NONE sp=QUARANTINE dis=NONE) header.from=${domain}`
-
-// --- Parsing
-t("inbox address is the +codes address", api.codeInboxAddress("hoa@example.com") === "hoa+codes@example.com")
-const p1 = api.parseCodeLine("June 1, 2027: 1234", "2026-12-19")
-t("reads 'June 1, 2027: 1234'", p1.startsOn === "2027-06-01" && p1.code === "1234")
-t("a month means its next 1st", api.parseCodeLine("May: 4321", "2026-12-19").startsOn === "2027-05-01")
-t("this month counts", api.parseCodeLine("December 28 5555", "2026-12-19").startsOn === "2026-12-28")
-t("reads 'today: 9999'", api.parseCodeLine("today: 9999", "2026-12-19").startsOn === "2026-12-19")
-t("reads ISO and US dates", api.parseCodeLine("2027-07-01 7777", "2026-12-19").startsOn === "2027-07-01" && api.parseCodeLine("7/1/2027 = 7777", "2026-12-19").startsOn === "2027-07-01")
-t("reads a sentence", api.parseCodeLine("The code for June 15 is 2468", "2026-12-19").startsOn === "2027-06-15")
-t("reads 'remove July 1'", api.parseCodeLine("remove July 1", "2026-12-19").remove === true)
-t("'June 1' alone isn't code 1", api.parseCodeLine("June 1", "2026-12-19").unclear === true)
-t("a greeting is ignored", api.parseCodeLine("Hi there, here are the codes", "2026-12-19") === null && api.parseCodeLine("Thanks, Sam", "2026-12-19") === null)
+// --- Dates
+t("reads 'June 1, 2027'", api.codeDay("June 1, 2027", "2026-12-19") === "2027-06-01")
+t("a month means its next 1st", api.codeDay("May", "2026-12-19") === "2027-05-01")
+t("this month counts", api.codeDay("December 28", "2026-12-19") === "2026-12-28")
+t("reads 'today', ISO and US dates", api.codeDay("today", "2026-12-19") === "2026-12-19" && api.codeDay("2027-07-01", "2026-12-19") === "2027-07-01" && api.codeDay("7/1/2027", "2026-12-19") === "2027-07-01")
 t("no Feb 30", api.codeDay("February 30", "2026-12-19") === null)
-
-// --- Sender check
-t("DMARC pass for the sender's domain", api.senderAuthenticated(gmailAuth("gmail.com"), "sam@gmail.com"))
-t("another domain's pass doesn't count", !api.senderAuthenticated(gmailAuth("evil.com"), "sam@gmail.com"))
-t("a look-alike domain doesn't count", !api.senderAuthenticated(gmailAuth("gmail.com.evil.net"), "sam@gmail.com"))
-t("failed DMARC and DKIM don't count", !api.senderAuthenticated("Authentication-Results: mx.google.com;\r\n dkim=fail header.i=@gmail.com; dmarc=fail header.from=gmail.com", "sam@gmail.com"))
-t("a header not from Google doesn't count", !api.senderAuthenticated("Authentication-Results: evil.example; dmarc=pass header.from=gmail.com", "sam@gmail.com"))
 
 // --- People
 put("maintenance/sam@gmail.com", { name: "Sam" })
@@ -121,52 +110,72 @@ const kinds = Object.fromEntries(people.map((p) => [p.email, p.kind]))
 t("recipients: owners, board, manager, rental company, paid-up Cove", JSON.stringify(Object.keys(kinds).sort()) === JSON.stringify(["owner1@example.com", "paid@example.com", "pat@example.com", "rentals@example.com", "todd@example.com"]))
 t("no maintenance, pending owners, vendors or lapsed Cove members", !kinds["sam@gmail.com"] && !kinds["asked@example.com"] && !kinds["vendor@example.com"] && !kinds["lapsed@example.com"] && !kinds["unpaid@example.com"])
 
-// --- Email in
-const email = (body, extra = {}) => ({ from: "Sam <sam@gmail.com>", subject: "Codes", body, headers: gmailAuth("gmail.com"), ...extra })
-t("a stranger gets no reply and changes nothing", api.handleCodeEmail({ ...email(`${plus(3)}: 2222`), from: "x@gmail.com" }).reply === null && get(`poolCodes/${plus(3)}`) === null)
-const forged = api.handleCodeEmail(email(`${plus(3)}: 2222`, { headers: gmailAuth("evil.com") }))
-t("a forged From changes nothing and says so", /Nothing changed/.test(forged.reply) && get(`poolCodes/${plus(3)}`) === null)
+// --- Web app helpers
+const post = (body, key) => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(body) }, parameter: key ? { key } : {} }).text)
+const site = (action, params, who) => post({ action, idToken: `token:${who.uid}:${who.email}`, ...params })
+const sam = { uid: "sam", email: "sam@gmail.com" }
+const owner1 = { uid: "u1", email: "owner1@example.com" }
 
-const r1 = api.handleCodeEmail(email(`Hi,\n\n${plus(3)}: 2222\n${plus(40)} 3333\nJune 1\n\nThanks\nSam\n\nOn Mon, Dec 1, 2026 at 9:00 AM HOA wrote:\n> ${plus(50)}: 9999`))
+// --- Assistant keys
+t("an owner can't create a key", site("createAssistantKey", { label: "Muse" }, owner1).error === "not-allowed")
+const made = site("createAssistantKey", { label: "Muse" }, sam)
+const key = made.result?.key
+t("a keeper creates a key, shown once", /^ick_[0-9a-f]{64}$/.test(key) && made.result.item.label === "Muse")
+t("only the key's hash is stored", ![...props.values()].some((v) => v.includes(key)) && [...props.keys()].some((k) => k.startsWith("AKEY_")))
+t("the keeper's keys list without the key", JSON.stringify(site("assistantKeys", {}, sam).result.keys.map((k) => k.label)) === '["Muse"]' && !JSON.stringify(site("assistantKeys", {}, sam)).includes(key))
+
+// --- Plain HTTP
+t("no key: refused", post({ action: "codes.list" }).error === "bad-key")
+t("a made-up key: refused", post({ action: "codes.list", key: "ick_" + "0".repeat(64) }).error === "bad-key")
+const listed = post({ action: "codes.list", key })
+t("list: the code in use", listed.ok && listed.result.current.code === "1111" && listed.result.upcoming.length === 0)
+t("GET ?key= reads the codes", JSON.parse(api.doGet({ parameter: { key } }).text).result.current.code === "1111")
+const s1 = post({ action: "codes.save", key, starts_on: plus(3), code: "2222" })
 const c3 = get(`poolCodes/${plus(3)}`)
-t("keeper's email adds the codes", c3?.code.stringValue === "2222" && get(`poolCodes/${plus(40)}`)?.code.stringValue === "3333")
-t("quoted reply is ignored", get(`poolCodes/${plus(50)}`) === null)
+t("save adds a code", s1.ok && s1.result.changed && c3?.code.stringValue === "2222")
 t("written like the site: startsOn, updatedBy, logId, updatedAt, not set", c3.startsOn.stringValue === plus(3) && c3.updatedBy.stringValue === "sam@gmail.com" && c3.logId && c3.updatedAt.timestampValue && !c3.setAt && c3.removed.booleanValue === false)
-const log = list("codeLog")
-t("each change logged, by email", log.length === 2 && log.every((l) => l.via.stringValue === "email" && l.by.stringValue === "sam@gmail.com" && l.action.stringValue === "added" && l.at.timestampValue))
-t("log entry matches the code's logId", log.some((l) => l.startsOn.stringValue === plus(3) && get(`codeLog/${c3.logId.stringValue}`)))
-t("reply lists what was saved, what it couldn't read and the schedule", /Saved:/.test(r1.reply) && /2222/.test(r1.reply) && /Couldn't read this line:\n- June 1/.test(r1.reply) && /In use now: 1111/.test(r1.reply))
+const log1 = list("codeLog")
+t("logged, by assistant", log1.length === 1 && log1[0].via.stringValue === "assistant" && log1[0].by.stringValue === "sam@gmail.com" && log1[0].action.stringValue === "added" && log1[0].at.timestampValue)
+t("a past date is refused", /already passed/.test(post({ action: "codes.save", key, starts_on: plus(-5), code: "4444" }).message) && get(`poolCodes/${plus(-5)}`) === null)
+t("a bad code is refused", post({ action: "codes.save", key, starts_on: plus(3), code: "12 34" }).error === "bad-request")
+t("the same code again: no change", post({ action: "codes.save", key, starts_on: plus(3), code: "2222" }).result.changed === false && list("codeLog").length === 1)
+t("today's code that's already in use: no change", post({ action: "codes.save", key, starts_on: "today", code: "1111" }).result.changed === false && get(`poolCodes/${today}`) === null)
 
-const r2 = api.handleCodeEmail(email(`${plus(3)}: 2223\nremove ${plus(40)}\n${plus(-5)}: 4444`))
-t("change and remove", get(`poolCodes/${plus(3)}`).code.stringValue === "2223" && get(`poolCodes/${plus(40)}`).removed.booleanValue === true)
-t("a past date is left alone", get(`poolCodes/${plus(-5)}`) === null && /already passed/.test(r2.reply))
-t("reply says what it replaced", /\(was 2222\)/.test(r2.reply) && /Removed 3333/.test(r2.reply))
-const r3 = api.handleCodeEmail(email("Can you send me the schedule?"))
-t("no code: reply explains, changes nothing, shows the schedule", /there's no code in this email/.test(r3.reply) && r3.changes.length === 0 && /2223/.test(r3.reply))
-const r4 = api.handleCodeEmail(email("", { subject: `Re: ${plus(3)}: 2223` }))
-t("a code already saved: says so", /already saved/.test(r4.reply) && r4.changes.length === 0)
+// --- MCP
+const rpc = (method, params, id = 1) => post({ jsonrpc: "2.0", id, method, params }, key)
+const init = rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } })
+t("MCP initialize", init.result.protocolVersion === "2025-06-18" && init.result.capabilities.tools && /sam@gmail.com/.test(init.result.instructions))
+t("MCP notification gets no answer", JSON.stringify(post({ jsonrpc: "2.0", method: "notifications/initialized" }, key)) === "{}")
+t("MCP bad key: error", post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, "nope").error.code === -32001)
+t("MCP tools/list", JSON.stringify(rpc("tools/list").result.tools.map((x) => x.name)) === '["get_pool_codes","save_pool_code","remove_pool_code"]')
+const call = (name, args) => rpc("tools/call", { name, arguments: args }).result
+t("MCP get_pool_codes", call("get_pool_codes", {}).structuredContent.upcoming[0].code === "2222")
+const ch = call("save_pool_code", { starts_on: plus(3), code: "2223", note: "Changed early" })
+t("MCP save changes a code", !ch.isError && /was 2222/.test(ch.structuredContent.message) && get(`poolCodes/${plus(3)}`).code.stringValue === "2223" && get(`poolCodes/${plus(3)}`).note.stringValue === "Changed early")
+call("save_pool_code", { starts_on: plus(40), code: "3333" })
+const rm = call("remove_pool_code", { starts_on: plus(40) })
+t("MCP remove", /Removed 3333/.test(rm.structuredContent.message) && get(`poolCodes/${plus(40)}`).removed.booleanValue === true)
+t("MCP error comes back as a tool error", call("remove_pool_code", { starts_on: plus(41) }).isError === true)
+t("MCP set_at_gates only for today", call("save_pool_code", { starts_on: plus(60), code: "5151", set_at_gates: true }).isError === true)
+t("MCP batch", post([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", id: 2, method: "tools/list" }], key).length === 2)
 
-const r5 = api.handleCodeEmail(email("today: 1111"))
-t("today's code that's already in use: no change", r5.changes.length === 0 && /already the code in use/.test(r5.reply) && get(`poolCodes/${today}`) === null)
-
-// --- Inbox trigger
-inboxMessages = [
-  { id: "m1", from: "Sam <sam@gmail.com>", headers: gmailAuth("gmail.com"), body: `${plus(60)}: 5151` },
-  { id: "m2", from: "HOA <hoa@example.com>", body: `${plus(61)}: 5252` },
-  { id: "m3", from: "Sam <sam@gmail.com>", to: "HOA <hoa@example.com>", headers: gmailAuth("gmail.com"), body: `${plus(62)}: 5353` },
-]
-api.readCodeInbox()
-t("inbox: keeper's email applied and answered, to the +codes address", get(`poolCodes/${plus(60)}`)?.code.stringValue === "5151" && replies.length === 1 && replies[0].opts.replyTo === "hoa+codes@example.com")
-t("inbox: own replies and mail to the plain address ignored", get(`poolCodes/${plus(61)}`) === null && get(`poolCodes/${plus(62)}`) === null)
-api.readCodeInbox()
-t("inbox: each message handled once", replies.length === 1)
+// Revoking, and leaving the keepers, both stop the key
+const extra = site("createAssistantKey", { label: "Spare" }, sam).result
+site("revokeAssistantKey", { id: extra.item.id }, sam)
+t("a revoked key stops working", post({ action: "codes.list", key: extra.key }).error === "bad-key")
+t("someone else can't revoke your key", (site("revokeAssistantKey", { id: made.result.item.id }, owner1), post({ action: "codes.list", key }).ok))
+http("delete", `${DOCS}/maintenance/sam@gmail.com`, { headers: admin })
+t("removed from maintenance: key stops working", post({ action: "codes.list", key }).error === "not-allowed")
+put("maintenance/sam@gmail.com", { name: "Sam" })
 
 // --- Code emails
 let run = api.codeEmailRun(true)
 t("first run: the code in use counts as sent; the one starting in 3 days goes to everyone", run.sent.length === 5 && run.sent.every((m) => /New pool and marina code from/.test(m.subject) && /open with 2223/.test(m.body) && !/now open with/.test(m.body)))
 t("mail goes to one person at a time", sentMail.length === 5 && sentMail.every((m) => !m.bcc && !m.cc && m.name === "Island Creek HOA"))
 t("Cove member's email says their dues date", /dues are paid through/.test(run.sent.find((m) => m.email === "paid@example.com").body))
-t("codes beyond the notice window wait", !sentMail.some((m) => /5151/.test(m.body)))
+post({ action: "codes.save", key, starts_on: plus(60), code: "5151" })
+run = api.codeEmailRun(true)
+t("codes beyond the notice window wait", run.sent.length === 0 && !sentMail.some((m) => /5151/.test(m.body)))
 run = api.codeEmailRun(true)
 t("second run sends nothing new", run.sent.length === 0)
 
@@ -175,8 +184,10 @@ put("pmcs/new@example.com", { name: "New Rentals" })
 run = api.codeEmailRun(true)
 t("a new rental company gets the code in use and the next one, in one email", run.sent.length === 1 && run.sent[0].email === "new@example.com" && /1111/.test(run.sent[0].body) && /2223/.test(run.sent[0].body) && run.sent[0].subject === "Pool and marina codes")
 
-// The code in use changes today: everyone hears, with what it replaces
-api.handleCodeEmail(email("today: 8080"))
+// The code in use changes today (and is set at the gates): everyone hears, with what it replaces
+const today8080 = post({ action: "codes.save", key, starts_on: "today", code: "8080", set_at_gates: true })
+const t8 = get(`poolCodes/${today}`)
+t("set_at_gates records it as set, with a 'set' log entry", today8080.ok && t8.setAt?.timestampValue && t8.setBy.stringValue === "sam@gmail.com" && list("codeLog").some((l) => l.action.stringValue === "set" && l.code.stringValue === "8080"))
 run = api.codeEmailRun(true)
 t("change today goes to everyone at once", run.sent.length === 6 && run.sent.every((m) => /8080/.test(m.body)))
 t("those who had the old code are told what it replaces", /It replaces 1111/.test(run.sent.find((m) => m.email === "todd@example.com").body))
@@ -209,7 +220,7 @@ t("people listed in CODE_MAIL_OFF get no code emails", !api.codeRecipients(today
 props.delete("CODE_MAIL_OFF")
 
 // The web app can't start any of it
-for (const action of ["readCodeInbox", "sendCodeEmails", "handleCodeEmail"]) {
+for (const action of ["sendCodeEmails", "codeEmailRun", "apiSaveCode"]) {
   let code = ""
   try { vm.runInContext(`route({ action: '${action}' })`, ctx) } catch (e) { code = e.code }
   t(`${action} not reachable through the web app`, code === "bad-request")

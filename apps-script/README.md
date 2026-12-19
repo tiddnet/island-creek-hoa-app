@@ -13,9 +13,10 @@ or a paid Firebase plan. It runs **as the HOA account** and does these things:
 | `saveContractor`, `removeContractor` | Board members and the property manager | Adds, changes or removes a row in the **Contractor contacts** sheet |
 | `shareCalendar` | Members (board members and owners the board approved) | Shares the **Island Creek HOA** calendar (see all event details, no changes) with the caller's login email, so they can add it in Google Calendar. Google Calendar won't subscribe to another Google calendar's secret address |
 | `refreshRoster` (weekly trigger, not a web app action) | Nobody: runs on its own, Mondays about 4 AM | Reads the lots' owners from Dare County's public tax parcels and updates `owner` and `verifiedOn` on each `roster` doc. Emails the HOA account when an owner changes or a lot needs a look. Deletes contact info shared for a lot whose owner changed. See *Weekly roster refresh* below |
-| `readCodeInbox` (every 5 minutes, trigger only) | Board members, the property manager and maintenance, by email | Reads emails to the HOA account's **+codes** address (for example `hoa+codes@gmail.com`) and saves the pool and marina code changes in them, with the change log. Replies with what changed. See *Pool and marina codes by email* below |
+| `createAssistantKey`, `assistantKeys`, `revokeAssistantKey` | Board members, the property manager and maintenance | Makes, lists and revokes their own assistant keys (Codes page). See *Assistant API* below |
+| MCP (`?key=`), `codes.list`, `codes.save`, `codes.remove` | An AI assistant with a keeper's key | Reads and changes the pool and marina codes, logged like changes on the site. See *Assistant API* below |
 | `sendCodeEmails` (hourly, trigger only) | Nobody: runs on its own, 7 AM to 9 PM | Emails owners, the board and property manager, rental companies and Spencer's Cove members whose dues cover it about each new code 5 days before it starts, and about a change to today's code |
-| `codeMail` | Board members, the property manager and maintenance | Tells the Codes page the +codes address and when code emails last went out |
+| `codeMail` | Board members, the property manager and maintenance | Tells the Codes page when code emails last went out |
 | `syncNextMeeting` | Board members | Puts the next owners' meeting on the **Island Creek HOA** calendar (the one owners subscribe to), and all-day events for the notice deadlines (60, 30 and 10 days before) on the **Island Creek HOA board deadlines** calendar, with an email reminder a week before each. Replaces the events from its last run |
 
 ## How it decides who is calling
@@ -106,55 +107,66 @@ The board can also edit the sheet directly in Google Sheets, signed in as the HO
 in order (Id, Category, Company, Contact, Phone, Email, Notes, Updated by, Updated) and leave Id empty on a
 new row: the site fills it in. Category is what they do, such as *Septic company* or *Pool*.
 
-## Pool and marina codes by email (December 2026)
+## Assistant API (December 2026)
 
-Whoever keeps the code can change it by email, without opening the site, and so can their AI assistant (Muse or any
-other that can send email from their mailbox). Owners, rental companies and Spencer's Cove members get an email about
-each new code. No new account or service: it all runs in the HOA Google account.
+Whoever keeps the pool and marina code (a board member, the property manager or maintenance) can let their AI assistant
+(Muse, Claude, ChatGPT or any other) check and change the codes. It runs in this same web app: no new account or service.
 
-**Changing a code by email.** Send an email to the HOA account's address with `+codes` before the `@` (the Codes page
-shows it, with instructions to copy for an assistant). Write one code per line:
+**Keys.** On the Codes page, under *Assistant access*, they name the assistant and select *Create key*. The page shows
+the key once, as a connector link (`<web app URL>?key=ick_...`) and as instructions for assistants without connectors.
+The bridge keeps only the key's SHA-256 hash, in Script Properties (`AKEY_...`), with the keeper's email. Up to 5 keys a
+person. *Revoke* stops a key at once. Every call also checks that the key's owner is still in `boardMembers`, `managers`
+or `maintenance`, so removing someone on the Members page also stops their assistant. Apps Script can't read request
+headers, so the key goes in the URL or the JSON body; anyone with the link can change the codes, so it's kept private
+like a password.
 
-```
-June 1: 1234
-July 15, 2027: 5678
-today: 9012
-remove August 1
-```
+**MCP.** Add the connector link as a custom connector (remote MCP server, no sign-in). The server answers Streamable
+HTTP JSON-RPC (`initialize`, `tools/list`, `tools/call`, `ping`) with plain JSON and no sessions. Tools:
 
-A month without a day means its 1st; without a year, its next one. Within 5 minutes the sender gets a reply listing
-what was saved, any line it couldn't read, and the schedule. An email with no code gets the schedule back, so an
-assistant can also ask what the codes are. Only emails from a board member, the property manager or maintenance (the
-email they log in with) count, and only if Gmail confirmed the email really came from that address (DMARC or DKIM): a
-forged sender changes nothing. Emails from anyone else get no reply. Dates that have passed are left alone. Each change
-shows in the change log, marked *by email*. Setting the new code at the gates is still marked on the site.
+| Tool | What it does |
+| --- | --- |
+| `get_pool_codes` | The code in use today and the planned ones, and whether today's is set at the gates |
+| `save_pool_code` | `starts_on` (YYYY-MM-DD, "June 1" or "today"), `code`, optional `note`, `set_at_gates` (today only). Adds or changes a code |
+| `remove_pool_code` | `starts_on`. Removes a planned code (kept in the log) |
 
-**Code emails.** Every hour from 7 AM to 9 PM the bridge checks the codes. Each code goes by email to approved owners,
-board members, the property manager, rental companies, and Spencer's Cove members whose dues are paid through its start
-date, 5 days before it starts. A change to the code in use goes out at the next run. Each person gets their own email
-(nobody sees the other addresses), listing everything new for them. People added later get the code in use on the next
-run. Maintenance and vendors never get them. To stop emails to someone who asks, add their email to the Script Property
-`CODE_MAIL_OFF` (Project Settings, Script Properties; separate several with commas).
+Apps Script answers through a redirect to `script.googleusercontent.com`. MCP clients built on `fetch` follow it; one
+that doesn't can still use the plain HTTP calls below.
+
+**Plain HTTP**, for assistants without MCP: `GET <web app URL>?key=...&action=codes.list` reads the codes, and
+`POST <web app URL>` with `{"action": "codes.save", "key": "...", "starts_on": "2027-06-01", "code": "1234"}` (or
+`"codes.remove"` with `starts_on`) changes them. Answers are `{ "ok": true, "result": ... }` or `{ "ok": false,
+"error", "message" }`.
+
+Days that have passed are refused. Every change shows in the change log, marked *by assistant*, and code emails follow
+as for changes made on the site. An OAuth sign-in for connectors (no key in the link) would need a server that can read
+headers, such as Cloudflare Workers' free plan; that's the one thing here that would need a new sign-up.
+
+## Code emails (December 2026)
+
+Every hour from 7 AM to 9 PM the bridge checks the codes. Each code goes by email to approved owners, board members, the
+property manager, rental companies, and Spencer's Cove members whose dues are paid through its start date, 5 days before
+it starts. A change to the code in use goes out at the next run. Each person gets their own email (nobody sees the other
+addresses), listing everything new for them. People added later get the code in use on the next run. Maintenance and
+vendors never get them. To stop emails to someone who asks, add their email to the Script Property `CODE_MAIL_OFF`
+(Project Settings, Script Properties; separate several with commas).
 
 **Gmail's daily limit.** A free Google account can email about 100 recipients a day from a script (a Workspace account
 1,500), and every Cc or Bcc counts as one, so putting everyone on Bcc wouldn't stretch it. Instead each code goes out 5
 days ahead, which leaves room for about 500 people, and anyone left when the day's limit is reached gets it on the next
-day's run. 5 emails a day are kept back for the roster email and inbox replies. The Codes page shows how many are
-waiting. If the community outgrows that, a free sending service (Brevo's free plan allows 300 a day, for example)
-plugs in by changing `sendCodeEmail()` and `codeMailQuota()` in `Code.gs`; nothing else changes.
+day's run. 5 emails a day are kept back for the roster email. The Codes page shows how many are waiting. If the
+community outgrows that, a free sending service (Brevo's free plan allows 300 a day, for example) plugs in by changing
+`sendCodeEmail()` and `codeMailQuota()` in `Code.gs`; nothing else changes.
 
-To turn it on:
+## Turning on the assistant API and code emails
 
-1. The HOA account must be Owner or Editor of the Firebase project (step 1 above), as for the roster refresh.
-2. Paste the new `Code.gs` **and** `appsscript.json` (it adds Gmail permission, to read the +codes emails and reply).
-3. Choose `previewCodeEmails` and press Run. Approve the new permissions. The log lists who would get which code email,
-   and sends nothing. The first real run counts the code in use now as already sent, so turning this on doesn't email
-   everyone the current code.
-4. Choose `setup` and press Run. It adds the two triggers (Triggers shows `readCodeInbox` every 5 minutes and
-   `sendCodeEmails` hourly). Running it again doesn't add more.
-5. Deploy a new version as below, so the Codes page can show the address.
-6. Send a test: from a board or maintenance login email, send "What are the codes?" to the +codes address. Within
-   5 minutes the reply shows the schedule and changes nothing.
+1. The HOA account must be Owner or Editor of the Firebase project (step 1 above), as for the roster refresh: the API
+   reads and writes codes as the HOA account.
+2. Paste the new `Code.gs` (`appsscript.json` hasn't changed).
+3. Choose `previewCodeEmails` and press Run. The log lists who would get which code email, and sends nothing. The first
+   real run counts the code in use now as already sent, so turning this on doesn't email everyone the current code.
+4. Choose `setup` and press Run. It adds the hourly `sendCodeEmails` trigger. Running it again doesn't add another.
+5. Deploy a new version as below. *Assistant access* then appears on the Codes page for the board, the property manager
+   and maintenance.
 
 ## Moving to the login-only site (December 2026)
 

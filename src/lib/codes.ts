@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { collection, doc, onSnapshot, query, where, orderBy, limit, writeBatch, updateDoc, serverTimestamp, type Timestamp } from "firebase/firestore"
 import type { User } from "firebase/auth"
 import { db } from "@/lib/firebase"
-import { callBridge, bridgeReady } from "@/lib/bridge"
+import { callBridge, bridgeReady, BRIDGE_URL } from "@/lib/bridge"
 import { toIso } from "@/lib/dates"
 
 /**
@@ -29,8 +29,8 @@ export type PoolCode = {
   setAt?: Timestamp
 }
 export type LogAction = "added" | "changed" | "removed" | "set"
-/** `via: "email"`: sent to the HOA account's code address (apps-script/Code.gs, readCodeInbox), not made on this page. */
-export type LogEntry = { id: string; action: LogAction; startsOn: string; code: string; by: string; via?: "email"; at?: Timestamp }
+/** `via: "assistant"`: made by the person's AI assistant with their key (apps-script/Code.gs, assistant API), not on this page. */
+export type LogEntry = { id: string; action: LogAction; startsOn: string; code: string; by: string; via?: "assistant"; at?: Timestamp }
 
 /**
  * The codes that are in use or planned: removed ones are left out. Oldest first. `through` limits them to codes that start
@@ -161,8 +161,8 @@ export function parseList(text: string, today = new Date()): Parsed[] {
     })
 }
 
-/** Where keepers email code changes, and how the code emails to owners, rental companies and Spencer's Cove are going. */
-export type CodeMail = { on: boolean; address: string; noticeDays: number; lastAt: string; lastCount: number; waiting: number }
+/** How the code emails to owners, rental companies and Spencer's Cove members are going. */
+export type CodeMail = { on: boolean; noticeDays: number; lastAt: string; lastCount: number; waiting: number }
 
 /** Keepers only. `undefined` while loading, `null` if the bridge doesn't have it yet (an older deployment). */
 export function useCodeMail(user: User | undefined, enabled: boolean) {
@@ -175,3 +175,29 @@ export function useCodeMail(user: User | undefined, enabled: boolean) {
   }, [user, enabled])
   return mail
 }
+
+/**
+ * Assistant keys: a keeper's AI assistant uses one to read and change the codes through the bridge (MCP or plain HTTP).
+ * The key is shown once, when it's made; the bridge keeps only its hash.
+ */
+export type AssistantKey = { id: string; label: string; created: string; lastUsed: string }
+
+/** `undefined` while loading, `null` if the bridge doesn't have keys yet (an older deployment). */
+export function useAssistantKeys(user: User | undefined, enabled: boolean) {
+  const [keys, setKeys] = useState<AssistantKey[] | null | undefined>(undefined)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (!enabled || !user || !bridgeReady) return
+    let live = true
+    callBridge<{ keys: AssistantKey[] }>("assistantKeys", {}, user).then((r) => live && setKeys(r.keys)).catch(() => live && setKeys(null))
+    return () => { live = false }
+  }, [user, enabled, tick])
+  return { keys, reload: () => setTick((t) => t + 1) }
+}
+
+export const createAssistantKey = (user: User, label: string) =>
+  callBridge<{ key: string; item: AssistantKey }>("createAssistantKey", { label }, user)
+export const revokeAssistantKey = (user: User, id: string) => callBridge<{ id: string }>("revokeAssistantKey", { id }, user)
+
+/** The MCP connector link for a key: the bridge URL with the key in it (Apps Script can't read headers). */
+export const connectorUrl = (key: string) => `${BRIDGE_URL}?key=${key}`

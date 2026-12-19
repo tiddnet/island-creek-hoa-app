@@ -156,11 +156,11 @@
       "definition": "Every pool and marina code added, changed, removed or set at the gates, with who and when. Can't be edited.",
       "icon": "RecentlyViewed"
     },
-    "code-address": {
-      "singular": "code address",
-      "plural": "code addresses",
-      "definition": "The HOA account's +codes email address. Whoever keeps the pool and marina code, or their AI assistant, emails changes there, one per line, and gets a reply with what changed.",
-      "icon": "Email"
+    "assistant-key": {
+      "singular": "assistant key",
+      "plural": "assistant keys",
+      "definition": "A personal key that lets the AI assistant of whoever keeps the pool and marina code (Muse, Claude, ChatGPT or any other) read and change the codes. Made on the Codes page, shown once, revoked there.",
+      "icon": "Password"
     },
     "code-email": {
       "singular": "code email",
