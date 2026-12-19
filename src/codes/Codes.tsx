@@ -17,14 +17,17 @@ import { EmptyState } from "@/components/vita/empty-state"
 import { InlineNotification, toast } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
 import { HelperText } from "@/components/vita/helper-text"
+import { CodeSnippet } from "@/components/vita/code-snippet"
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction, ConfirmModal } from "@/components/vita/modal"
-import { Add, Paste, Edit, Time } from "@/components/vita/icons"
+import { Add, Paste, Edit, Time, Password } from "@/components/vita/icons"
 import { CalendarDate, Unlock_01 } from "@/components/vita/pictograms"
 import { SiteNav } from "@/shared/SiteNav"
 import { useAccess } from "@/shared/SiteGate"
 import { formatDay, toIso } from "@/lib/dates"
+import { BRIDGE_URL } from "@/lib/bridge"
 import {
-  usePoolCodes, useCodeLog, splitSchedule, lastSet, isCode, saveCodes, markSet, parseList, type PoolCode, type LogEntry,
+  usePoolCodes, useCodeLog, useCodeMail, useAssistantKeys, createAssistantKey, revokeAssistantKey, connectorUrl, type AssistantKey,
+  splitSchedule, lastSet, isCode, saveCodes, markSet, parseList, type PoolCode, type LogEntry,
 } from "@/lib/codes"
 
 const when = (t: { toDate(): Date } | undefined) =>
@@ -135,6 +138,8 @@ function CodesBody() {
         {through && <Text tone="muted">{`Your Spencer's Cove dues are paid through ${formatDay(through)}, so you see the codes up to then. Later codes show here once the property manager records your next dues.`}</Text>}
       </Stack>
 
+      {keeper && <AssistantAccess user={user} />}
+
       {keeper && <ChangeLog />}
 
       {keeper && (
@@ -210,6 +215,110 @@ function CodeNow({ current, next, onGates, keeper, onSet, onChangeNow }: {
   )
 }
 
+/**
+ * For whoever keeps the code: keys that let their AI assistant (Muse, Claude, ChatGPT or any other) read and change the
+ * codes, and how the code emails to owners, rental companies and Spencer's Cove members are going (apps-script/Code.gs).
+ */
+function AssistantAccess({ user }: { user: User }) {
+  const { keys, reload } = useAssistantKeys(user, true)
+  const mail = useCodeMail(user, true)
+  const [label, setLabel] = useState("")
+  const [made, setMade] = useState<{ key: string; label: string } | null>(null)
+  const [revoking, setRevoking] = useState<AssistantKey | null>(null)
+  if (keys === undefined || mail === undefined) return <InlineLoading description="Loading assistant access" />
+  if (keys === null) {
+    return (
+      <Stack gap="md">
+        <Heading level={2}>Assistant access</Heading>
+        <InlineNotification
+          kind="info"
+          title="Assistant access isn't turned on yet."
+          subtitle="A board member turns it on in the HOA Google account: update the bridge script and deploy a new version, as its README describes."
+        />
+      </Stack>
+    )
+  }
+  const last = mail?.lastAt ? new Date(mail.lastAt).toLocaleDateString("en-US", { month: "long", day: "numeric" }) : ""
+  return (
+    <Stack gap="md">
+      <Heading level={2}>Assistant access</Heading>
+      <Text>Let your AI assistant check and change the codes for you. Create a key, then add its connector link to your assistant as a custom connector (MCP). Anyone with the link can change the codes, so keep it private.</Text>
+      <Text tone="muted">Each key works for 90 days and makes up to 10 changes a day. Every change is emailed to the board, the property manager and you, so revoke the key if one surprises you.</Text>
+      {made ? (
+        <Tile>
+          <Stack gap="md">
+            <Stack gap="xs">
+              <Heading level={3}>{`Key for ${made.label}`}</Heading>
+              <Text tone="muted">Copy it now. It isn't shown again.</Text>
+            </Stack>
+            <Stack gap="xs">
+              <Text>Connector link, for assistants that take a custom connector</Text>
+              <CodeSnippet>{connectorUrl(made.key)}</CodeSnippet>
+            </Stack>
+            <Stack gap="xs">
+              <Text>For other assistants, give it these instructions</Text>
+              <CodeSnippet type="multi">{`To read the Island Creek pool and marina codes, fetch ${connectorUrl(made.key)}&action=codes.list. To add or change one, send a POST to ${BRIDGE_URL} with the JSON {"action": "codes.save", "key": "${made.key}", "starts_on": "2027-06-01", "code": "1234"}. To remove one, use "action": "codes.remove" with "starts_on". Check with me before changing a code.`}</CodeSnippet>
+            </Stack>
+          </Stack>
+        </Tile>
+      ) : (
+        <Inline gap="sm" align="end" wrap>
+          <TextInput label="Assistant name" placeholder="For example, Muse" maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />
+          <Button
+            icon={Add}
+            onAction={async () => {
+              const r = await createAssistantKey(user, label.trim())
+              setMade({ key: r.key, label: r.item.label })
+              setLabel("")
+              reload()
+            }}
+          >
+            Create key
+          </Button>
+        </Inline>
+      )}
+      {keys.length > 0 && (
+        <ContainedList label="Your assistant keys">
+          {keys.map((k) => (
+            <ContainedListItem
+              key={k.id}
+              icon={Password}
+              tone={k.expires && k.expires <= new Date().toISOString() ? "warning" : undefined}
+              subtitle={[
+                k.expires && k.expires <= new Date().toISOString() ? `Expired ${formatDay(k.expires.slice(0, 10))}` : `Expires ${formatDay(k.expires.slice(0, 10))}`,
+                k.lastUsed ? `last used ${formatDay(k.lastUsed.slice(0, 10))}` : "not used yet",
+              ].join(" · ")}
+              action={<Button size="sm" variant="danger-ghost" onClick={() => setRevoking(k)}>Revoke</Button>}
+            >
+              {k.label}
+            </ContainedListItem>
+          ))}
+        </ContainedList>
+      )}
+      {mail?.on && (
+        <Text tone="muted">
+          {`Owners, rental companies and Spencer's Cove members get an email about each new code ${mail.noticeDays} days before it starts, and about a change to today's code within the hour.`}
+          {last ? ` Last sent ${last}, to ${mail.lastCount === 1 ? "1 person" : `${mail.lastCount} people`}.` : ""}
+        </Text>
+      )}
+      {mail && mail.waiting > 0 && (
+        <StatusIndicator kind="warning">
+          {`${mail.waiting === 1 ? "1 person is" : `${mail.waiting} people are`} waiting for tomorrow. The HOA's Gmail sends to about 100 people a day.`}
+        </StatusIndicator>
+      )}
+      <ConfirmModal
+        open={revoking !== null}
+        onOpenChange={(o) => !o && setRevoking(null)}
+        title={revoking ? `Revoke the key for ${revoking.label}?` : "Revoke key?"}
+        description="The assistant can't read or change the codes with it any more. You can create a new key at any time."
+        confirmLabel="Revoke key"
+        danger
+        onConfirm={async () => { if (revoking) { await revokeAssistantKey(user, revoking.id); if (made) setMade(null); reload() } }}
+      />
+    </Stack>
+  )
+}
+
 const actionText: Record<LogEntry["action"], (e: LogEntry) => string> = {
   added: (e) => `Added ${e.code}, from ${formatDay(e.startsOn)}`,
   changed: (e) => `Changed the ${formatDay(e.startsOn)} code to ${e.code}`,
@@ -236,7 +345,7 @@ function ChangeLog() {
             id: e.id,
             date: when(e.at),
             title: actionText[e.action](e),
-            children: e.by,
+            children: e.via === "assistant" ? `${e.by}, by assistant` : e.by,
             tone: e.action === "set" ? "success" : undefined,
           }))}
         />

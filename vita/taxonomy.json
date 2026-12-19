@@ -156,6 +156,18 @@
       "definition": "Every pool and marina code added, changed, removed or set at the gates, with who and when. Can't be edited.",
       "icon": "RecentlyViewed"
     },
+    "assistant-key": {
+      "singular": "assistant key",
+      "plural": "assistant keys",
+      "definition": "A personal key that lets the AI assistant of whoever keeps the pool and marina code (Muse, Claude, ChatGPT or any other) read and change the codes. Made on the Codes page, shown once, revoked there.",
+      "icon": "Password"
+    },
+    "code-email": {
+      "singular": "code email",
+      "plural": "code emails",
+      "definition": "The email that tells owners, rental companies and paid-up Spencer's Cove members about a new pool and marina code, a few days before it starts (or within the hour when today's code changes).",
+      "icon": "Email"
+    },
     "contractor": {
       "singular": "contractor",
       "plural": "contractors",

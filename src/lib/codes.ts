@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { collection, doc, onSnapshot, query, where, orderBy, limit, writeBatch, updateDoc, serverTimestamp, type Timestamp } from "firebase/firestore"
 import type { User } from "firebase/auth"
 import { db } from "@/lib/firebase"
+import { callBridge, bridgeReady, BRIDGE_URL } from "@/lib/bridge"
 import { toIso } from "@/lib/dates"
 
 /**
@@ -28,7 +29,8 @@ export type PoolCode = {
   setAt?: Timestamp
 }
 export type LogAction = "added" | "changed" | "removed" | "set"
-export type LogEntry = { id: string; action: LogAction; startsOn: string; code: string; by: string; at?: Timestamp }
+/** `via: "assistant"`: made by the person's AI assistant with their key (apps-script/Code.gs, assistant API), not on this page. */
+export type LogEntry = { id: string; action: LogAction; startsOn: string; code: string; by: string; via?: "assistant"; at?: Timestamp }
 
 /**
  * The codes that are in use or planned: removed ones are left out. Oldest first. `through` limits them to codes that start
@@ -128,7 +130,8 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 export type Parsed = { line: string; startsOn?: string; code?: string }
 
 /**
- * Reads a pasted list, one code per line: "May: 1234", "June 2027 5678", "2027-07-01 9012" or "7/1/2027 9012".
+ * Reads a pasted list, one code per line: "May: 1234", "June 15 5678", "June 1, 2027: 5678", "2027-07-01 9012" or "7/1/2027 9012".
+ * The bridge reads emailed codes the same way (apps-script/Code.gs, codeDay).
  * A month without a year means its next 1st from today (this month counts if it's today's month).
  */
 export function parseList(text: string, today = new Date()): Parsed[] {
@@ -142,16 +145,59 @@ export function parseList(text: string, today = new Date()): Parsed[] {
       let startsOn: string | undefined
       const iso = head.match(/^(\d{4})-(\d{2})-(\d{2})$/)
       const us = head.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
-      const month = head.match(/^([A-Za-z]{3,9})\.?(?:,?\s+(\d{4}))?$/)
+      const month = head.match(/^([A-Za-z]{3,9})\.?(?:\s+(\d{1,2})(?:st|nd|rd|th)?)?(?:,?\s+(\d{4}))?$/)
       if (iso) startsOn = head
       else if (us) startsOn = toIso(new Date(+us[3], +us[1] - 1, +us[2]))
       else if (month) {
         const m = MONTHS.indexOf(month[1].slice(0, 3).toLowerCase())
         if (m >= 0) {
-          const year = month[2] ? +month[2] : m >= today.getMonth() ? today.getFullYear() : today.getFullYear() + 1
-          startsOn = toIso(new Date(year, m, 1))
+          const year = month[3] ? +month[3] : m >= today.getMonth() ? today.getFullYear() : today.getFullYear() + 1
+          const day = month[2] ? +month[2] : 1
+          const d = new Date(year, m, day)
+          if (d.getMonth() === m) startsOn = toIso(d)
         }
       }
       return { line, startsOn, code: startsOn && code && isCode(code) && !/^[A-Za-z]+$/.test(code) ? code : undefined }
     })
 }
+
+/** How the code emails to owners, rental companies and Spencer's Cove members are going. */
+export type CodeMail = { on: boolean; noticeDays: number; lastAt: string; lastCount: number; waiting: number }
+
+/** Keepers only. `undefined` while loading, `null` if the bridge doesn't have it yet (an older deployment). */
+export function useCodeMail(user: User | undefined, enabled: boolean) {
+  const [mail, setMail] = useState<CodeMail | null | undefined>(undefined)
+  useEffect(() => {
+    if (!enabled || !user || !bridgeReady) return
+    let live = true
+    callBridge<CodeMail>("codeMail", {}, user).then((m) => live && setMail(m)).catch(() => live && setMail(null))
+    return () => { live = false }
+  }, [user, enabled])
+  return mail
+}
+
+/**
+ * Assistant keys: a keeper's AI assistant uses one to read and change the codes through the bridge (MCP or plain HTTP).
+ * The key is shown once, when it's made; the bridge keeps only its hash.
+ */
+export type AssistantKey = { id: string; label: string; created: string; lastUsed: string; expires: string }
+
+/** `undefined` while loading, `null` if the bridge doesn't have keys yet (an older deployment). */
+export function useAssistantKeys(user: User | undefined, enabled: boolean) {
+  const [keys, setKeys] = useState<AssistantKey[] | null | undefined>(undefined)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (!enabled || !user || !bridgeReady) return
+    let live = true
+    callBridge<{ keys: AssistantKey[] }>("assistantKeys", {}, user).then((r) => live && setKeys(r.keys)).catch(() => live && setKeys(null))
+    return () => { live = false }
+  }, [user, enabled, tick])
+  return { keys, reload: () => setTick((t) => t + 1) }
+}
+
+export const createAssistantKey = (user: User, label: string) =>
+  callBridge<{ key: string; item: AssistantKey }>("createAssistantKey", { label }, user)
+export const revokeAssistantKey = (user: User, id: string) => callBridge<{ id: string }>("revokeAssistantKey", { id }, user)
+
+/** The MCP connector link for a key: the bridge URL with the key in it (Apps Script can't read headers). */
+export const connectorUrl = (key: string) => `${BRIDGE_URL}?key=${key}`

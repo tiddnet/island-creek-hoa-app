@@ -21,7 +21,12 @@
  *     property manager change it through saveContractor() and removeContractor(), or in Google Sheets.
  *
  *   - Once a week a trigger refreshes the roster's owners from Dare County's public parcel records (refreshRoster).
- *     That is the only Firestore write, made as the HOA account, and no web app action can start it.
+ *     It writes to Firestore as the HOA account, and no web app action can start it.
+ *   - Assistant API: whoever keeps the pool and marina code (board, property manager, maintenance) creates a personal
+ *     key on the Codes page, and their AI assistant reads and changes the codes with it, over MCP or plain HTTP.
+ *     Each call checks the key and that its owner still keeps the code; changes are logged like the site's.
+ *   - Hourly, a trigger (sendCodeEmails) tells owners, rental companies and paid-up Spencer's Cove members about a new
+ *     code a few days before it starts. No web app action can start it.
  *
  * The script holds no Firebase keys. Everything a caller asks for is checked with the caller's own token.
  */
@@ -77,6 +82,7 @@ function setup() {
   const board = boardCalendar()
   Logger.log('Contractor contacts ready: ' + contractorSheet().getParent().getUrl())
   Logger.log(installRosterTrigger())
+  Logger.log(installCodeTriggers())
   Logger.log('Library ready: ' + root.getUrl())
   Logger.log('Owners\' calendar ready: ' + CALENDAR_NAME + ' (' + cal.getId() + ')')
   Logger.log('Board calendar ready: ' + BOARD_CALENDAR_NAME + ' (' + board.getId() + ')')
@@ -155,14 +161,33 @@ function folderFor(key) {
 
 // ---------------------------------------------------------------- web app
 
-function doGet() {
+/** GET: a health check, or ?key=...&action=codes.list for an assistant that can only read web pages. */
+function doGet(e) {
+  const p = (e && e.parameter) || {}
+  if (p.key) {
+    try {
+      return json({ ok: true, result: apiRoute({ key: p.key, action: 'codes.list' }) })
+    } catch (err) {
+      if (!err.code) console.error(err)
+      return json({ ok: false, error: err.code || 'failed', message: err.code ? String(err.message) : 'Something went wrong' })
+    }
+  }
   return json({ ok: true, result: { service: 'island-creek-hoa-bridge' } })
 }
 
-/** The site POSTs JSON as text/plain (no CORS preflight): { action, idToken?, ...params }. */
+/**
+ * The site POSTs JSON as text/plain (no CORS preflight): { action, idToken?, ...params }. An assistant POSTs MCP
+ * JSON-RPC to ?key=..., or { action: 'codes.*', key } (see "assistant API").
+ */
 function doPost(e) {
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}')
+    const key = (e && e.parameter && e.parameter.key) || ''
+    if (Array.isArray(req) || req.jsonrpc === '2.0') {
+      const answer = mcp(req, key)
+      return answer === null || (Array.isArray(answer) && !answer.length) ? json({}) : json(answer)
+    }
+    if (typeof req.action === 'string' && req.action.indexOf('codes.') === 0) return json({ ok: true, result: apiRoute({ ...req, key: req.key || key }) })
     return json({ ok: true, result: route(req) })
   } catch (err) {
     if (!err.code) console.error(err)
@@ -181,6 +206,10 @@ function route(req) {
     case 'contractors': return contractors(req)
     case 'saveContractor': return saveContractor(req)
     case 'removeContractor': return removeContractor(req)
+    case 'codeMail': return codeMail(req)
+    case 'createAssistantKey': return createAssistantKey(req)
+    case 'assistantKeys': return assistantKeys(req)
+    case 'revokeAssistantKey': return revokeAssistantKey(req)
     default: fail('bad-request', 'Unknown action')
   }
 }
@@ -811,8 +840,13 @@ function rosterSlug(address) {
 }
 
 function rosterRequest(path, options) {
+  return adminRequest(FIRESTORE_URL + '/projects/' + PROJECT_ID + '/databases/(default)/documents/' + path, options)
+}
+
+/** A Firestore REST call as the HOA account (Google credentials skip firestore.rules). */
+function adminRequest(url, options) {
   options = options || {}
-  const r = UrlFetchApp.fetch(FIRESTORE_URL + '/projects/' + PROJECT_ID + '/databases/(default)/documents/' + path, {
+  const r = UrlFetchApp.fetch(url, {
     method: options.method || 'get',
     contentType: 'application/json',
     payload: options.payload,
@@ -821,6 +855,7 @@ function rosterRequest(path, options) {
   })
   const code = r.getResponseCode()
   if (code === 401 || code === 403) fail('not-allowed', 'Firestore refused the HOA account (' + code + '). Make it Owner or Editor of the Firebase project (README step 1).')
+  if (code === 404 && options.allowMissing) return null
   if (code !== 200) fail('failed', 'Firestore answered ' + code + ': ' + r.getContentText().slice(0, 300))
   return JSON.parse(r.getContentText())
 }
@@ -863,4 +898,631 @@ function rosterPatch(slug, values) {
   Object.keys(values).forEach(function (k) { fields[k] = { stringValue: values[k] } })
   const mask = Object.keys(values).map(function (k) { return 'updateMask.fieldPaths=' + k }).join('&')
   rosterRequest('roster/' + encodeURIComponent(slug) + '?' + mask + '&currentDocument.exists=true', { method: 'patch', payload: JSON.stringify({ fields: fields }) })
+}
+
+// ---------------------------------------------------------------- pool and marina codes: assistant API and code emails
+
+/**
+ * Two things:
+ *
+ * 1. The assistant API (see "assistant API" below): a keeper's AI assistant reads and changes the codes with the
+ *    keeper's personal key, over MCP or plain HTTP, through this same web app.
+ *
+ * 2. sendCodeEmails(), hourly from 7 AM to 9 PM: emails owners (and the board and property manager), rental companies
+ *    and Spencer's Cove members whose dues cover it about each code CODE_NOTICE_DAYS days before it starts, and about a
+ *    change to the code in use at once. Each person gets one email listing everything new for them, sent to them alone.
+ *    Gmail counts every recipient (To, Cc or Bcc) against the account's daily limit (about 100 for a free Google
+ *    account), so BCC batching wouldn't stretch it. Instead the notice goes out days ahead, and whoever is left when the
+ *    limit is reached gets it on the next run. To move to a free sending service later (Brevo, for example), replace
+ *    sendCodeEmail() and codeMailQuota(); nothing else changes.
+ */
+const CODE_NOTICE_DAYS = 5
+const CODE_MAIL_HOURS = { from: 7, to: 21 }
+/** Emails kept back from the daily limit for the roster email. */
+const MAIL_RESERVE = 5
+const SITE_URL = 'https://tiddnet.github.io/island-creek-hoa-app/'
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+function todayIso() {
+  return Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd')
+}
+
+function addDays(iso, n) {
+  const p = iso.split('-').map(Number)
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10)
+}
+
+/** 2027-05-01 -> Saturday, May 1, 2027 */
+function dayLabel(iso) {
+  const p = iso.split('-').map(Number)
+  return WEEKDAY_NAMES[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()] + ', ' + MONTH_NAMES[p[1] - 1] + ' ' + p[2] + ', ' + p[0]
+}
+
+function validDay(y, m, d) {
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null
+  return dt.toISOString().slice(0, 10)
+}
+
+/**
+ * The day a line names: "today", "2027-06-01", "6/1/2027", "June", "June 15", "June 2027" or "June 1, 2027". A month
+ * without a year means its next occurrence from today (this month counts), as on the site's Paste a list.
+ */
+function codeDay(head, today) {
+  head = String(head).trim().replace(/[:=\s-]+$/, '').replace(/\s+(is|will be)$/i, '')
+    .replace(/^(?:the\s+)?(?:new\s+)?(?:(?:pool|gate)(?:\s+and\s+marina)?\s+)?(?:code\s+)?(?:for|from|on|starting|starts)\s+/i, '').trim()
+  if (/^(today|now)$/i.test(head)) return today
+  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(head)
+  if (m) return validDay(+m[1], +m[2], +m[3])
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(head)
+  if (m) return validDay(+m[3], +m[1], +m[2])
+  m = /^([A-Za-z]{3,9})\.?(?:\s+(\d{1,2})(?:st|nd|rd|th)?)?(?:,?\s+(\d{4}))?$/.exec(head)
+  if (!m) return null
+  const word = m[1].toLowerCase()
+  const month = MONTH_NAMES.findIndex(function (n) { return n.toLowerCase().indexOf(word) === 0 })
+  if (month < 0) return null
+  const t = today.split('-').map(Number)
+  const year = m[3] ? +m[3] : month + 1 >= t[1] ? t[0] : t[0] + 1
+  return validDay(year, month + 1, m[2] ? +m[2] : 1)
+}
+
+function adminList(collection) {
+  const out = []
+  let token = ''
+  do {
+    const page = rosterRequest(collection + '?pageSize=300' + (token ? '&pageToken=' + encodeURIComponent(token) : ''))
+    ;(page.documents || []).forEach(function (d) { out.push({ id: decodeURIComponent(d.name.split('/').pop()), fields: d.fields || {} }) })
+    token = page.nextPageToken || ''
+  } while (token)
+  return out
+}
+
+function adminExists(path) {
+  return rosterRequest(path, { allowMissing: true }) !== null
+}
+
+function strField(fields, key) {
+  return fields[key] && fields[key].stringValue || ''
+}
+
+/** Board members, the property manager and maintenance keep the code. Read as the HOA account. */
+function keepsCodeAdmin(email) {
+  const key = encodeURIComponent(email)
+  return adminExists('boardMembers/' + key) || adminExists('managers/' + key) || adminExists('maintenance/' + key)
+}
+
+/** Every poolCodes doc, oldest first: { id, code, removed, fields }. */
+function poolCodeDocs() {
+  return adminList('poolCodes').map(function (d) {
+    return { id: d.id, code: strField(d.fields, 'code'), removed: !!(d.fields.removed && d.fields.removed.booleanValue), fields: d.fields }
+  }).sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0 })
+}
+
+/**
+ * Writes code changes and their codeLog entries in one commit, in the same shape as the site's saveCodes(). The log
+ * entry also says via (for example 'assistant'). A code that isn't changing keeps its "set at the gates" record; a new
+ * one starts unset, unless the change says setNow (then it's recorded as set, with its own "set" log entry).
+ */
+function commitCodeChanges(changes, existing, by, via) {
+  const base = 'projects/' + PROJECT_ID + '/databases/(default)/documents'
+  const s = function (v) { return { stringValue: v } }
+  const writes = []
+  changes.forEach(function (c) {
+    const logId = Utilities.getUuid().replace(/-/g, '')
+    const prev = existing.filter(function (e) { return e.id === c.startsOn })[0]
+    writes.push({
+      update: { name: base + '/codeLog/' + logId, fields: { action: s(c.action), startsOn: s(c.startsOn), code: s(c.code), by: s(by), via: s(via) } },
+      updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
+      currentDocument: { exists: false },
+    })
+    const fields = {
+      code: s(c.code), startsOn: s(c.startsOn), note: c.note !== undefined ? s(c.note) : prev && prev.fields.note ? prev.fields.note : s(''),
+      removed: { booleanValue: c.action === 'removed' }, updatedBy: s(by), logId: s(logId),
+    }
+    const transforms = [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
+    if (c.setNow) {
+      fields.setBy = s(by)
+      transforms.push({ fieldPath: 'setAt', setToServerValue: 'REQUEST_TIME' })
+      const setId = Utilities.getUuid().replace(/-/g, '')
+      writes.push({
+        update: { name: base + '/codeLog/' + setId, fields: { action: s('set'), startsOn: s(c.startsOn), code: s(c.code), by: s(by), via: s(via) } },
+        updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
+        currentDocument: { exists: false },
+      })
+    } else if (prev && !prev.removed && prev.code === c.code && prev.fields.setAt) {
+      fields.setAt = prev.fields.setAt
+      fields.setBy = prev.fields.setBy
+    }
+    writes.push({ update: { name: base + '/poolCodes/' + c.startsOn, fields: fields }, updateTransforms: transforms })
+  })
+  adminRequest(FIRESTORE_URL + '/' + base + ':commit', { method: 'post', payload: JSON.stringify({ writes: writes }) })
+}
+
+/**
+ * Everyone who gets code emails, by email: approved owners, board members and the property manager ('owner', 'board'),
+ * rental companies ('rental'), and Spencer's Cove members whose dues run through today or later ('cove', with
+ * `through`). Someone on two lists gets the one that sees the most. Never maintenance (they set the code) or vendors.
+ */
+function codeRecipients(today) {
+  const rank = { owner: 0, board: 0, rental: 1, cove: 2 }
+  const out = {}
+  const add = function (email, kind, through) {
+    email = String(email || '').trim().toLowerCase()
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return
+    if (out[email] && rank[out[email].kind] <= rank[kind]) return
+    out[email] = { email: email, kind: kind, through: through || '' }
+  }
+  adminList('boardMembers').forEach(function (d) { add(d.id, 'board') })
+  adminList('managers').forEach(function (d) { add(d.id, 'board') })
+  adminList('members').forEach(function (d) {
+    if (strField(d.fields, 'status') === 'approved' && strField(d.fields, 'kind') !== 'vendor') add(strField(d.fields, 'email'), 'owner')
+  })
+  adminList('pmcs').forEach(function (d) { add(d.id, 'rental') })
+  adminList('coveMembers').forEach(function (d) {
+    const through = strField(d.fields, 'paidThrough')
+    if (/^\d{4}-\d{2}-\d{2}$/.test(through) && through >= today) add(d.id, 'cove', through)
+  })
+  // People who asked to stop: the board lists them in the CODE_MAIL_OFF Script Property, separated by commas.
+  String(PropertiesService.getScriptProperties().getProperty('CODE_MAIL_OFF') || '').toLowerCase().split(/[,\s]+/)
+    .forEach(function (e) { delete out[e] })
+  return Object.keys(out).sort().map(function (k) { return out[k] })
+}
+
+function seesCode(person, code) {
+  return person.kind !== 'cove' || code.id <= person.through
+}
+
+const WHO_YOU_ARE = {
+  owner: 'an Island Creek owner',
+  board: 'an Island Creek HOA board member or property manager',
+  rental: 'a rental company for Island Creek houses',
+  cove: 'a Spencer\'s Cove pool and marina member',
+}
+
+/** One person's email: every code that's new for them, with when each starts and what replaces it. */
+function codeEmailFor(person, codes, live, ledgers, today) {
+  const lines = codes.map(function (c) {
+    const l = ledgers[c.id]
+    const told = l.replaced && (l.told || []).indexOf(person.email) >= 0 ? ' It replaces ' + l.replaced + '.' : ''
+    const next = live.filter(function (n) { return n.id > c.id })[0]
+    const until = next && seesCode(person, next) ? ' It stays in effect until ' + dayLabel(next.id) + '.' : ''
+    if (c.id > today) return 'From ' + dayLabel(c.id) + ', the pool and marina gates open with ' + c.code + '.' + told + until
+    if (c.id === today && told) return 'From today, ' + dayLabel(c.id) + ', the pool and marina gates open with ' + c.code + '.' + told + until
+    return 'The pool and marina gates now open with ' + c.code + '.' + told + until
+  })
+  const first = codes[0]
+  const subject = codes.length > 1 ? 'Pool and marina codes'
+    : first.id > today ? 'New pool and marina code from ' + MONTH_NAMES[Number(first.id.slice(5, 7)) - 1] + ' ' + Number(first.id.slice(8)) + ''
+    : 'Pool and marina code now in use'
+  const body = ['Hello,', '', lines.join('\n\n'), '',
+    'See the code any time at ' + SITE_URL + 'codes.html (log in with this email).']
+  if (person.kind === 'cove') body.push('Your Spencer\'s Cove dues are paid through ' + dayLabel(person.through) + ', so you get the codes up to then.')
+  body.push('', 'You get this email as ' + WHO_YOU_ARE[person.kind] + ' with a login on the Island Creek HOA site. To stop these emails, reply and say so.')
+  return { subject: subject, body: body.join('\n') }
+}
+
+/** How many more emails can go out today. A sending service would answer from its own limit here. */
+function codeMailQuota() {
+  return MailApp.getRemainingDailyQuota() - MAIL_RESERVE
+}
+
+/** Sends one code email. The one place to change to move code emails to a sending service. */
+function sendCodeEmail(to, mail) {
+  MailApp.sendEmail({ to: to, subject: mail.subject, body: mail.body, name: 'Island Creek HOA' })
+}
+
+/** The hourly trigger. Sends only from 7 AM to 9 PM Eastern. */
+function sendCodeEmails() {
+  const hour = Number(Utilities.formatDate(new Date(), TIME_ZONE, 'H'))
+  if (hour < CODE_MAIL_HOURS.from || hour >= CODE_MAIL_HOURS.to) return { skipped: true }
+  return codeEmailRun(true)
+}
+
+/** Run from the editor: lists who would get which code email now, and sends nothing. */
+function previewCodeEmails() {
+  const r = codeEmailRun(false)
+  Logger.log(r.summary)
+  return r
+}
+
+/**
+ * Works out which codes people should hear about (the one in use and any starting within CODE_NOTICE_DAYS), and who
+ * hasn't had each yet. Script Properties keep one ledger per code (CODE_MAIL_<date>: the code and who got it), so a
+ * changed code goes to everyone again, and someone added later still gets the code in use. On the very first run the
+ * code already in use counts as sent to everyone, so turning this on doesn't email everybody at once.
+ */
+function codeEmailRun(send) {
+  const props = PropertiesService.getScriptProperties()
+  const today = todayIso()
+  const live = poolCodeDocs().filter(function (c) { return !c.removed })
+  const current = live.filter(function (c) { return c.id <= today }).pop()
+  const due = (current ? [current] : []).concat(live.filter(function (c) { return c.id > today && c.id <= addDays(today, CODE_NOTICE_DAYS) }))
+  const people = codeRecipients(today)
+  const ledgers = {}
+  const first = !props.getProperty('CODE_MAIL_STARTED')
+  const ledgerOf = function (c) {
+    return ledgers[c.id] || JSON.parse(props.getProperty('CODE_MAIL_' + c.id) || 'null')
+  }
+  due.forEach(function (c) {
+    const old = ledgerOf(c)
+    if (old && old.code === c.code) { ledgers[c.id] = old; return }
+    // A new code replaces the one saved for its day before (a change), or else the code before it in the schedule.
+    const before = live.filter(function (b) { return b.id < c.id }).pop()
+    const prior = old || (before ? ledgerOf(before) : null)
+    ledgers[c.id] = { code: c.code, sent: [], replaced: prior ? prior.code : '', told: prior ? prior.sent : [] }
+    if (first && c === current) ledgers[c.id].sent = people.filter(function (p) { return seesCode(p, c) }).map(function (p) { return p.email })
+  })
+  let quota = send ? codeMailQuota() : Infinity
+  const sent = []
+  const waiting = []
+  people.forEach(function (p) {
+    const theirs = due.filter(function (c) { return seesCode(p, c) && ledgers[c.id].sent.indexOf(p.email) < 0 })
+    if (!theirs.length) return
+    if (quota <= 0) { waiting.push(p.email); return }
+    const mail = codeEmailFor(p, theirs, live, ledgers, today)
+    if (send) sendCodeEmail(p.email, mail)
+    quota--
+    theirs.forEach(function (c) { ledgers[c.id].sent.push(p.email) })
+    sent.push({ email: p.email, kind: p.kind, subject: mail.subject, body: mail.body })
+  })
+  if (send) {
+    if (first) props.setProperty('CODE_MAIL_STARTED', today)
+    const keep = {}
+    due.forEach(function (c) {
+      keep['CODE_MAIL_' + c.id] = true
+      props.setProperty('CODE_MAIL_' + c.id, JSON.stringify(ledgers[c.id]))
+    })
+    Object.keys(props.getProperties()).forEach(function (k) {
+      if (/^CODE_MAIL_\d{4}-\d{2}-\d{2}$/.test(k) && !keep[k]) props.deleteProperty(k)
+    })
+    const status = JSON.parse(props.getProperty('CODE_MAIL_STATUS') || '{}')
+    if (sent.length) { status.lastAt = new Date().toISOString(); status.lastCount = sent.length }
+    status.waiting = waiting.length
+    props.setProperty('CODE_MAIL_STATUS', JSON.stringify(status))
+  }
+  const summary = (send ? 'Sent ' : 'Would send ') + sent.length + ' code email' + (sent.length === 1 ? '' : 's') +
+    (sent.length ? ':\n  ' + sent.map(function (m) { return m.email + ' (' + m.kind + '): ' + m.subject }).join('\n  ') : '.') +
+    (waiting.length ? '\nWaiting for the daily limit: ' + waiting.join(', ') : '') +
+    (first && current ? '\nFirst run: the code in use now (' + dayLabel(current.id) + ') counts as already sent.' : '')
+  return { sent: sent, waiting: waiting, summary: summary }
+}
+
+/** Creates the hourly code email trigger, or leaves it if it exists. setup() calls it. */
+function installCodeTriggers() {
+  const have = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'sendCodeEmails' })
+  if (!have) ScriptApp.newTrigger('sendCodeEmails').timeBased().everyHours(1).create()
+  return have ? 'Code email trigger already set (hourly)' : 'Code email trigger set: hourly, 7 AM to 9 PM'
+}
+
+/** Board, property manager or maintenance, checked with the caller's own token. */
+function requireKeeper(idToken) {
+  const user = signedIn(idToken)
+  if (isStaff(user) || firestoreGet('maintenance/' + encodeURIComponent(user.email), user.idToken) !== null) return user
+  fail('not-allowed', 'Only the board, the property manager and maintenance can do this')
+}
+
+/** Keepers of the code, for the Codes page: whether code emails are on and how they're going. */
+function codeMail(req) {
+  requireKeeper(req.idToken)
+  const on = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'sendCodeEmails' })
+  const status = JSON.parse(PropertiesService.getScriptProperties().getProperty('CODE_MAIL_STATUS') || '{}')
+  return { on: on, noticeDays: CODE_NOTICE_DAYS, lastAt: status.lastAt || '', lastCount: status.lastCount || 0, waiting: status.waiting || 0 }
+}
+
+// ---------------------------------------------------------------- assistant API
+
+/**
+ * Lets a keeper's AI assistant (Muse, Claude, ChatGPT or any other) read and change the pool and marina codes, with no
+ * new service: it's this same web app. Apps Script can't read request headers, so the key travels in the URL
+ * (?key=...) or the JSON body instead of an Authorization header.
+ *
+ *   - Keys: a keeper creates one on the Codes page (createAssistantKey). It's shown once. Only its SHA-256 hash is
+ *     kept, in Script Properties (AKEY_<hash>), with the keeper's email and the assistant's name. The keeper revokes it
+ *     there. Every call also checks, as the HOA account, that the key's owner is still in boardMembers, managers or
+ *     maintenance, so removing someone on the Members page cuts off their assistant too.
+ *   - MCP: POST JSON-RPC to <web app URL>?key=<key> (Streamable HTTP, JSON answers, no sessions). Tools:
+ *     get_pool_codes, save_pool_code, remove_pool_code.
+ *   - Plain HTTP, for assistants without MCP: POST { "action": "codes.list" | "codes.save" | "codes.remove", "key",
+ *     ...arguments } like the site does, or GET <web app URL>?key=<key>&action=codes.list to read.
+ *   - Changes go through commitCodeChanges with via 'assistant', so they show in the change log, and code emails
+ *     follow from sendCodeEmails as for changes made on the site.
+ *
+ * Without a sign-in step (that needs a server that reads headers, such as Cloudflare Workers), a leaked link is the risk,
+ * so the damage it can do is kept small and seen quickly:
+ *   - A key can only read and change pool and marina code records, never anything else. The portal only records the
+ *     code set at the gates and tells people; it changes nothing at the keypads. So any record can be changed, the
+ *     code in use and earlier ones included (Todd, 2026-12-19), and each change is logged and alerted.
+ *   - It expires after KEY_DAYS days.
+ *   - Each change is emailed at once to the board, the property manager and the key's owner, naming the assistant, so
+ *     a change nobody expected is noticed and the key revoked.
+ *   - At most KEY_DAILY_CHANGES changes a day per key, and ALL_KEYS_DAILY_CHANGES for all keys together.
+ */
+const KEY_PREFIX = 'AKEY_'
+const KEY_RE = /^ick_[0-9a-f]{64}$/
+const MAX_KEYS = 5
+/** A key works for 90 days; then the keeper makes a new one. */
+const KEY_DAYS = 90
+/** Changes an assistant can make in a day (Eastern): per key, and for all keys together. */
+const KEY_DAILY_CHANGES = 10
+const ALL_KEYS_DAILY_CHANGES = 20
+const MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+
+function keyHash(key) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2) }).join('')
+}
+
+function keysOf(email) {
+  const all = PropertiesService.getScriptProperties().getProperties()
+  return Object.keys(all).filter(function (k) { return k.indexOf(KEY_PREFIX) === 0 })
+    .map(function (k) { return JSON.parse(all[k]) })
+    .filter(function (r) { return r.email === email })
+    .sort(function (a, b) { return a.created < b.created ? -1 : 1 })
+}
+
+function keyView(r) {
+  return { id: r.id, label: r.label, created: r.created, lastUsed: r.lastUsed || '', expires: r.expires || '' }
+}
+
+/** Keepers: a new key for their assistant. The key itself is returned only now. */
+function createAssistantKey(req) {
+  const user = requireKeeper(req.idToken)
+  const lock = LockService.getScriptLock()
+  lock.waitLock(20000)
+  try {
+    if (keysOf(user.email).length >= MAX_KEYS) fail('too-many', 'You have ' + MAX_KEYS + ' assistant keys. Revoke one you no longer use first.')
+    const key = 'ick_' + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '')
+    const hash = keyHash(key)
+    const now = new Date()
+    const rec = {
+      id: hash.slice(0, 12), email: user.email, label: cleanField(req.label, 60) || 'Assistant',
+      created: now.toISOString(), expires: new Date(now.getTime() + KEY_DAYS * 24 * 60 * 60 * 1000).toISOString(), lastUsed: '',
+    }
+    PropertiesService.getScriptProperties().setProperty(KEY_PREFIX + hash, JSON.stringify(rec))
+    return { key: key, item: keyView(rec) }
+  } finally {
+    lock.releaseLock()
+  }
+}
+
+/** Keepers: their own keys (never the keys themselves). */
+function assistantKeys(req) {
+  const user = requireKeeper(req.idToken)
+  return { keys: keysOf(user.email).map(keyView) }
+}
+
+/** Keepers: revokes one of their own keys. Takes effect at once. */
+function revokeAssistantKey(req) {
+  const user = signedIn(req.idToken)
+  const props = PropertiesService.getScriptProperties()
+  const all = props.getProperties()
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf(KEY_PREFIX) !== 0) return
+    const r = JSON.parse(all[k])
+    if (r.email === user.email && r.id === String(req.id || '')) props.deleteProperty(k)
+  })
+  return { id: String(req.id || '') }
+}
+
+/** The keeper behind a key, or an error an assistant can show its person. */
+function keyOwner(key) {
+  if (!KEY_RE.test(String(key || ''))) fail('bad-key', 'This assistant key isn\'t valid. Create one on the Codes page of the Island Creek HOA site.')
+  const props = PropertiesService.getScriptProperties()
+  const name = KEY_PREFIX + keyHash(String(key))
+  const raw = props.getProperty(name)
+  if (!raw) fail('bad-key', 'This assistant key was revoked or doesn\'t exist. Create a new one on the Codes page.')
+  const rec = JSON.parse(raw)
+  if (!rec.expires || new Date(rec.expires).getTime() <= Date.now()) fail('bad-key', 'This assistant key expired on ' + dayLabel(String(rec.expires || rec.created).slice(0, 10)) + '. Create a new one on the Codes page.')
+  if (!keepsCodeAdmin(rec.email)) fail('not-allowed', rec.email + ' no longer keeps the pool and marina code, so this key doesn\'t work.')
+  // Record use at most once an hour, to keep Script Properties writes down.
+  if (!rec.lastUsed || Date.now() - new Date(rec.lastUsed).getTime() > 60 * 60 * 1000) {
+    rec.lastUsed = new Date().toISOString()
+    props.setProperty(name, JSON.stringify(rec))
+  }
+  return rec
+}
+
+/** Counts a change against today's limits, or refuses it. Counters live in Script Properties (AUSE_<day>). */
+function takeChange(owner) {
+  const props = PropertiesService.getScriptProperties()
+  const day = todayIso()
+  const lock = LockService.getScriptLock()
+  lock.waitLock(20000)
+  try {
+    const name = 'AUSE_' + day
+    const use = JSON.parse(props.getProperty(name) || '{"total":0,"keys":{}}')
+    if ((use.keys[owner.id] || 0) >= KEY_DAILY_CHANGES) fail('limit', 'This assistant key has made ' + KEY_DAILY_CHANGES + ' changes today, the most a day. Try again tomorrow, or change the code on the site.')
+    if (use.total >= ALL_KEYS_DAILY_CHANGES) fail('limit', 'Assistants have made ' + ALL_KEYS_DAILY_CHANGES + ' code changes today, the most a day. Try again tomorrow, or change the code on the site.')
+    use.keys[owner.id] = (use.keys[owner.id] || 0) + 1
+    use.total++
+    props.setProperty(name, JSON.stringify(use))
+    Object.keys(props.getProperties()).forEach(function (k) { if (/^AUSE_/.test(k) && k !== name) props.deleteProperty(k) })
+  } finally {
+    lock.releaseLock()
+  }
+}
+
+/** Emails the board, the property manager and the key's owner about an assistant's change, at once. */
+function alertChange(owner, what) {
+  const to = {}
+  adminList('boardMembers').forEach(function (d) { to[d.id.toLowerCase()] = true })
+  adminList('managers').forEach(function (d) { to[d.id.toLowerCase()] = true })
+  to[owner.email] = true
+  const body = [
+    owner.label + ', the AI assistant of ' + owner.email + ', changed the pool and marina code:', '',
+    '  ' + what, '',
+    'If nobody expected this, revoke the key on the Codes page (' + owner.email + ' can do it there) and fix the code: ' + SITE_URL + 'codes.html',
+    '', 'Every change an assistant makes is emailed to the board, the property manager and the key\'s owner.',
+  ].join('\n')
+  try {
+    MailApp.sendEmail({ to: Object.keys(to).join(','), subject: 'Pool and marina code changed by ' + owner.label, body: body, name: 'Island Creek HOA' })
+  } catch (e) {
+    console.error('alertChange: ' + e)
+  }
+}
+
+function codeView(c) {
+  return {
+    starts_on: c.id, code: c.code, note: strField(c.fields, 'note'),
+    set_at_gates: !!c.fields.setAt, set_by: strField(c.fields, 'setBy'),
+  }
+}
+
+/** The code in use today and the ones coming up. */
+function apiCodes() {
+  const today = todayIso()
+  const live = poolCodeDocs().filter(function (c) { return !c.removed })
+  const current = live.filter(function (c) { return c.id <= today }).pop()
+  return {
+    today: today,
+    current: current ? codeView(current) : null,
+    upcoming: live.filter(function (c) { return c.id > today }).map(codeView),
+    rules: 'Each code starts at midnight (Eastern) on starts_on and stays until the next one. Usually the 1st of each month, May to October; October\'s stays until May.',
+  }
+}
+
+function apiDay(value, today) {
+  const day = codeDay(String(value || ''), today)
+  if (!day) fail('bad-request', 'starts_on must be a date such as 2027-06-01, "June 1" or "today".')
+  return day
+}
+
+/** Adds or changes the code from a day. set_at_gates (today's code only) records that the keypads were reset to it. */
+function apiSaveCode(owner, args) {
+  const today = todayIso()
+  const day = apiDay(args.starts_on, today)
+  const code = String(args.code || '').trim()
+  if (!/^[0-9A-Za-z#*]{1,20}$/.test(code)) fail('bad-request', 'code must be 1 to 20 keypad keys: digits, letters, * or #.')
+  const note = args.note === undefined || args.note === null ? undefined : cleanField(args.note, 200)
+  const setNow = args.set_at_gates === true
+  if (setNow && day !== today) fail('bad-request', 'set_at_gates can only be true for a code that starts today.')
+  const codes = poolCodeDocs()
+  const prev = codes.filter(function (c) { return c.id === day })[0]
+  const active = prev && !prev.removed
+  const inUse = codes.filter(function (c) { return !c.removed && c.id <= today }).pop()
+  const same = active && prev.code === code && (note === undefined || note === strField(prev.fields, 'note'))
+  if ((same || (!prev && day === today && inUse && inUse.code === code)) && !setNow) {
+    return { changed: false, message: code + ' is already the code from ' + dayLabel(same ? day : inUse.id) + '.', schedule: apiCodes() }
+  }
+  takeChange(owner)
+  commitCodeChanges([{ startsOn: day, code: code, note: note, action: prev ? 'changed' : 'added', setNow: setNow }], codes, owner.email, 'assistant')
+  const what = 'Saved ' + code + ' from ' + dayLabel(day) + (active && prev.code !== code ? ' (was ' + prev.code + ')' : '') + '.'
+  alertChange(owner, what + (setNow ? ' Marked as set at the gates.' : ''))
+  return {
+    changed: true,
+    message: what + (day === today && !setNow ? ' It isn\'t marked as set at the gates yet.' : '') + ' The board and the property manager were emailed about it.',
+    schedule: apiCodes(),
+  }
+}
+
+/** Removes a planned code (it's kept in the log, marked removed). */
+function apiRemoveCode(owner, args) {
+  const today = todayIso()
+  const day = apiDay(args.starts_on, today)
+  const codes = poolCodeDocs()
+  const prev = codes.filter(function (c) { return c.id === day && !c.removed })[0]
+  if (!prev) fail('not-found', 'There\'s no code from ' + dayLabel(day) + ' to remove.')
+  takeChange(owner)
+  commitCodeChanges([{ startsOn: day, code: prev.code, action: 'removed' }], codes, owner.email, 'assistant')
+  const what = 'Removed ' + prev.code + ', planned for ' + dayLabel(day) + '.'
+  alertChange(owner, what)
+  return { changed: true, message: what + ' The board and the property manager were emailed about it.', schedule: apiCodes() }
+}
+
+/** Plain HTTP: { action: 'codes.list' | 'codes.save' | 'codes.remove', key, ...arguments }. */
+function apiRoute(req) {
+  const owner = keyOwner(req.key)
+  switch (req.action) {
+    case 'codes.list': return apiCodes()
+    case 'codes.save': return apiSaveCode(owner, req)
+    case 'codes.remove': return apiRemoveCode(owner, req)
+    default: fail('bad-request', 'Unknown action')
+  }
+}
+
+const MCP_TOOLS = [
+  {
+    name: 'get_pool_codes',
+    title: 'Get pool and marina codes',
+    description: 'The Island Creek pool and marina gate code in use today and the ones planned, with whether today\'s code has been set at the gate keypads.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'save_pool_code',
+    title: 'Save a pool and marina code',
+    description: 'Adds or changes the Island Creek pool and marina gate code from a day. Owners, rental companies and Spencer\'s Cove members see it on the site at once and get an email a few days before it starts (or within the hour if it starts today). Each change is emailed to the board and property manager. Confirm the code and date with the person first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        starts_on: { type: 'string', description: 'The day it starts: YYYY-MM-DD, a date like "June 1", or "today". To correct the code in use (or an earlier one), give its starts_on from get_pool_codes; "today" starts a new code from today.' },
+        code: { type: 'string', description: 'The keypad code: 1 to 20 digits, letters, * or #.' },
+        note: { type: 'string', description: 'Optional note, such as why it changed early.' },
+        set_at_gates: { type: 'boolean', description: 'For a code starting today only: true if the keypads have already been reset to it.' },
+      },
+      required: ['starts_on', 'code'],
+      additionalProperties: false,
+    },
+    annotations: { destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: 'remove_pool_code',
+    title: 'Remove a planned pool and marina code',
+    description: 'Removes the planned code from a day; the code before it stays in effect until the next one. Confirm with the person first.',
+    inputSchema: {
+      type: 'object',
+      properties: { starts_on: { type: 'string', description: 'The day of the code to remove: YYYY-MM-DD, "June 1" or "today".' } },
+      required: ['starts_on'],
+      additionalProperties: false,
+    },
+    annotations: { destructiveHint: true, idempotentHint: true },
+  },
+]
+
+function mcpTool(owner, name, args) {
+  args = args || {}
+  if (name === 'get_pool_codes') return apiCodes()
+  if (name === 'save_pool_code') return apiSaveCode(owner, args)
+  if (name === 'remove_pool_code') return apiRemoveCode(owner, args)
+  fail('bad-request', 'Unknown tool ' + name)
+}
+
+/** One MCP JSON-RPC message (or a batch). Notifications get no answer. */
+function mcp(msg, key) {
+  if (Array.isArray(msg)) return msg.map(function (m) { return mcp(m, key) }).filter(Boolean)
+  if (!msg || msg.id === undefined || msg.id === null) return null
+  const id = msg.id
+  const ok = function (result) { return { jsonrpc: '2.0', id: id, result: result } }
+  const error = function (code, message) { return { jsonrpc: '2.0', id: id, error: { code: code, message: message } } }
+  try {
+    if (msg.method === 'ping') return ok({})
+    const owner = keyOwner(key)
+    if (msg.method === 'initialize') {
+      const asked = msg.params && msg.params.protocolVersion
+      return ok({
+        protocolVersion: MCP_VERSIONS.indexOf(asked) >= 0 ? asked : MCP_VERSIONS[1],
+        capabilities: { tools: {} },
+        serverInfo: { name: 'island-creek-hoa', title: 'Island Creek HOA', version: '1.0.0' },
+        instructions: 'Pool and marina gate codes for Island Creek HOA, for ' + owner.email + '. Check get_pool_codes before a change, and confirm the code and date with the person before saving or removing one.',
+      })
+    }
+    if (msg.method === 'tools/list') return ok({ tools: MCP_TOOLS })
+    if (msg.method === 'tools/call') {
+      const p = msg.params || {}
+      try {
+        const result = mcpTool(owner, p.name, p.arguments)
+        return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result })
+      } catch (e) {
+        if (!e.code) throw e
+        return ok({ content: [{ type: 'text', text: String(e.message) }], isError: true })
+      }
+    }
+    return error(-32601, 'Method not found')
+  } catch (e) {
+    if (e.code === 'bad-key' || e.code === 'not-allowed') return error(-32001, String(e.message))
+    if (e.code) return error(-32000, String(e.message))
+    console.error(e)
+    return error(-32603, 'Something went wrong')
+  }
 }
