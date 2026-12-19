@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/vita/empty-state"
 import { InlineNotification, toast } from "@/components/vita/notification"
 import { InlineLoading } from "@/components/vita/loading"
 import { HelperText } from "@/components/vita/helper-text"
+import { CodeSnippet } from "@/components/vita/code-snippet"
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalAction, ConfirmModal } from "@/components/vita/modal"
 import { Add, Paste, Edit, Time } from "@/components/vita/icons"
 import { CalendarDate, Unlock_01 } from "@/components/vita/pictograms"
@@ -24,7 +25,7 @@ import { SiteNav } from "@/shared/SiteNav"
 import { useAccess } from "@/shared/SiteGate"
 import { formatDay, toIso } from "@/lib/dates"
 import {
-  usePoolCodes, useCodeLog, splitSchedule, lastSet, isCode, saveCodes, markSet, parseList, type PoolCode, type LogEntry,
+  usePoolCodes, useCodeLog, useCodeMail, splitSchedule, lastSet, isCode, saveCodes, markSet, parseList, type PoolCode, type LogEntry,
 } from "@/lib/codes"
 
 const when = (t: { toDate(): Date } | undefined) =>
@@ -135,6 +136,8 @@ function CodesBody() {
         {through && <Text tone="muted">{`Your Spencer's Cove dues are paid through ${formatDay(through)}, so you see the codes up to then. Later codes show here once the property manager records your next dues.`}</Text>}
       </Stack>
 
+      {keeper && <ByEmail user={user} />}
+
       {keeper && <ChangeLog />}
 
       {keeper && (
@@ -210,6 +213,49 @@ function CodeNow({ current, next, onGates, keeper, onSet, onChangeNow }: {
   )
 }
 
+/**
+ * For whoever keeps the code: the HOA account's code address, where they (or their AI assistant) email changes, and how
+ * the code emails to owners, rental companies and Spencer's Cove members are going (apps-script/Code.gs).
+ */
+function ByEmail({ user }: { user: User }) {
+  const mail = useCodeMail(user, true)
+  if (mail === undefined) return <InlineLoading description="Loading code emails" />
+  if (mail === null || !mail.on) {
+    return (
+      <Stack gap="md">
+        <Heading level={2}>Update by email</Heading>
+        <InlineNotification
+          kind="info"
+          title="Code emails aren't turned on yet."
+          subtitle="A board member turns them on in the HOA Google account: update the bridge script and run setup, as its README describes."
+        />
+      </Stack>
+    )
+  }
+  const forAssistant = `To change the Island Creek pool and marina code, email ${mail.address} from my own email address. Put one code per line, like "June 1: 1234". Write "today: 1234" for a code that starts now, or "remove June 1" to take one off. The reply says what changed.`
+  const last = mail.lastAt ? new Date(mail.lastAt).toLocaleDateString("en-US", { month: "long", day: "numeric" }) : ""
+  return (
+    <Stack gap="md">
+      <Heading level={2}>Update by email</Heading>
+      <Text>Email new codes to this address from the email you log in with, one per line. You get a reply with what changed.</Text>
+      <CodeSnippet>{mail.address}</CodeSnippet>
+      <Stack gap="xs">
+        <Text tone="muted">To have your AI assistant do it, give it these instructions:</Text>
+        <CodeSnippet type="multi">{forAssistant}</CodeSnippet>
+      </Stack>
+      <Text tone="muted">
+        {`Owners, rental companies and Spencer's Cove members get an email about each new code ${mail.noticeDays} days before it starts, and about a change to today's code within the hour.`}
+        {last ? ` Last sent ${last}, to ${mail.lastCount === 1 ? "1 person" : `${mail.lastCount} people`}.` : ""}
+      </Text>
+      {mail.waiting > 0 && (
+        <StatusIndicator kind="warning">
+          {`${mail.waiting === 1 ? "1 person is" : `${mail.waiting} people are`} waiting for tomorrow. The HOA's Gmail sends to about 100 people a day.`}
+        </StatusIndicator>
+      )}
+    </Stack>
+  )
+}
+
 const actionText: Record<LogEntry["action"], (e: LogEntry) => string> = {
   added: (e) => `Added ${e.code}, from ${formatDay(e.startsOn)}`,
   changed: (e) => `Changed the ${formatDay(e.startsOn)} code to ${e.code}`,
@@ -236,7 +282,7 @@ function ChangeLog() {
             id: e.id,
             date: when(e.at),
             title: actionText[e.action](e),
-            children: e.by,
+            children: e.via === "email" ? `${e.by}, by email` : e.by,
             tone: e.action === "set" ? "success" : undefined,
           }))}
         />

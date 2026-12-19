@@ -232,3 +232,7 @@ run it is at the top of the file.
 `scripts/roster-refresh.test.mjs` runs the bridge's weekly roster refresh against the
 emulator with made-up county data:
 `npx firebase-tools emulators:exec --only firestore --project demo-icroster "node scripts/roster-refresh.test.mjs"`.
+
+`scripts/code-mail.test.mjs` runs the bridge's pool code email features (changes emailed to the +codes address, and
+the code emails to owners, rental companies and Spencer's Cove members) against the emulator with made-up people:
+`npx firebase-tools emulators:exec --only firestore --project demo-iccodes "node scripts/code-mail.test.mjs"`.

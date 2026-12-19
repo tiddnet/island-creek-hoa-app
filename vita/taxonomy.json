@@ -156,6 +156,18 @@
       "definition": "Every pool and marina code added, changed, removed or set at the gates, with who and when. Can't be edited.",
       "icon": "RecentlyViewed"
     },
+    "code-address": {
+      "singular": "code address",
+      "plural": "code addresses",
+      "definition": "The HOA account's +codes email address. Whoever keeps the pool and marina code, or their AI assistant, emails changes there, one per line, and gets a reply with what changed.",
+      "icon": "Email"
+    },
+    "code-email": {
+      "singular": "code email",
+      "plural": "code emails",
+      "definition": "The email that tells owners, rental companies and paid-up Spencer's Cove members about a new pool and marina code, a few days before it starts (or within the hour when today's code changes).",
+      "icon": "Email"
+    },
     "contractor": {
       "singular": "contractor",
       "plural": "contractors",

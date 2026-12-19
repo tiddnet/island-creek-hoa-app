@@ -21,7 +21,11 @@
  *     property manager change it through saveContractor() and removeContractor(), or in Google Sheets.
  *
  *   - Once a week a trigger refreshes the roster's owners from Dare County's public parcel records (refreshRoster).
- *     That is the only Firestore write, made as the HOA account, and no web app action can start it.
+ *     It writes to Firestore as the HOA account, and no web app action can start it.
+ *   - Pool and marina codes by email: whoever keeps the code (board, property manager, maintenance), or their AI
+ *     assistant, emails changes to the HOA account's +codes address (readCodeInbox). Hourly, sendCodeEmails tells
+ *     owners, rental companies and paid-up Spencer's Cove members about a new code a few days before it starts.
+ *     Both run from triggers as the HOA account; no web app action can start them.
  *
  * The script holds no Firebase keys. Everything a caller asks for is checked with the caller's own token.
  */
@@ -77,6 +81,7 @@ function setup() {
   const board = boardCalendar()
   Logger.log('Contractor contacts ready: ' + contractorSheet().getParent().getUrl())
   Logger.log(installRosterTrigger())
+  Logger.log(installCodeTriggers())
   Logger.log('Library ready: ' + root.getUrl())
   Logger.log('Owners\' calendar ready: ' + CALENDAR_NAME + ' (' + cal.getId() + ')')
   Logger.log('Board calendar ready: ' + BOARD_CALENDAR_NAME + ' (' + board.getId() + ')')
@@ -181,6 +186,7 @@ function route(req) {
     case 'contractors': return contractors(req)
     case 'saveContractor': return saveContractor(req)
     case 'removeContractor': return removeContractor(req)
+    case 'codeMail': return codeMail(req)
     default: fail('bad-request', 'Unknown action')
   }
 }
@@ -811,8 +817,13 @@ function rosterSlug(address) {
 }
 
 function rosterRequest(path, options) {
+  return adminRequest(FIRESTORE_URL + '/projects/' + PROJECT_ID + '/databases/(default)/documents/' + path, options)
+}
+
+/** A Firestore REST call as the HOA account (Google credentials skip firestore.rules). */
+function adminRequest(url, options) {
   options = options || {}
-  const r = UrlFetchApp.fetch(FIRESTORE_URL + '/projects/' + PROJECT_ID + '/databases/(default)/documents/' + path, {
+  const r = UrlFetchApp.fetch(url, {
     method: options.method || 'get',
     contentType: 'application/json',
     payload: options.payload,
@@ -821,6 +832,7 @@ function rosterRequest(path, options) {
   })
   const code = r.getResponseCode()
   if (code === 401 || code === 403) fail('not-allowed', 'Firestore refused the HOA account (' + code + '). Make it Owner or Editor of the Firebase project (README step 1).')
+  if (code === 404 && options.allowMissing) return null
   if (code !== 200) fail('failed', 'Firestore answered ' + code + ': ' + r.getContentText().slice(0, 300))
   return JSON.parse(r.getContentText())
 }
@@ -863,4 +875,483 @@ function rosterPatch(slug, values) {
   Object.keys(values).forEach(function (k) { fields[k] = { stringValue: values[k] } })
   const mask = Object.keys(values).map(function (k) { return 'updateMask.fieldPaths=' + k }).join('&')
   rosterRequest('roster/' + encodeURIComponent(slug) + '?' + mask + '&currentDocument.exists=true', { method: 'patch', payload: JSON.stringify({ fields: fields }) })
+}
+
+// ---------------------------------------------------------------- pool and marina codes by email
+
+/**
+ * Two things, both run from triggers as the HOA account (route() has no action for either):
+ *
+ * 1. readCodeInbox(), every 5 minutes: whoever keeps the code (a board member, the property manager or maintenance)
+ *    emails changes to the HOA account's +codes address, one per line ("June 1: 1234", "today: 5678", "remove July 1").
+ *    Any AI assistant that can send email from their mailbox can do it for them, and so can they, with no assistant.
+ *    The sender must be listed in boardMembers, managers or maintenance, and Gmail must have authenticated the message
+ *    (DMARC or DKIM pass for the sender's own domain), so a forged From is refused. Changes are written with their
+ *    codeLog entries in one commit, like the site's saveCodes(), and the sender gets a reply saying what changed.
+ *
+ * 2. sendCodeEmails(), hourly from 7 AM to 9 PM: emails owners (and the board and property manager), rental companies
+ *    and Spencer's Cove members whose dues cover it about each code CODE_NOTICE_DAYS days before it starts, and about a
+ *    change to the code in use at once. Each person gets one email listing everything new for them, sent to them alone.
+ *    Gmail counts every recipient (To, Cc or Bcc) against the account's daily limit (about 100 for a free Google
+ *    account), so BCC batching wouldn't stretch it. Instead the notice goes out days ahead, and whoever is left when the
+ *    limit is reached gets it on the next run. To move to a free sending service later (Brevo, for example), replace
+ *    sendCodeEmail() and codeMailQuota(); nothing else changes.
+ */
+const CODE_INBOX_TAG = 'codes'
+const CODE_NOTICE_DAYS = 5
+const CODE_MAIL_HOURS = { from: 7, to: 21 }
+/** Emails kept back from the daily limit for the roster email and inbox replies. */
+const MAIL_RESERVE = 5
+const CODE_MAX_CHANGES = 24
+const SITE_URL = 'https://tiddnet.github.io/island-creek-hoa-app/'
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** hoa@gmail.com -> hoa+codes@gmail.com. Gmail delivers plus addresses to the same inbox. */
+function codeInboxAddress(me) {
+  const at = me.lastIndexOf('@')
+  return me.slice(0, at) + '+' + CODE_INBOX_TAG + me.slice(at)
+}
+
+function hoaEmail() {
+  return String(Session.getEffectiveUser().getEmail()).toLowerCase()
+}
+
+function todayIso() {
+  return Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd')
+}
+
+function addDays(iso, n) {
+  const p = iso.split('-').map(Number)
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10)
+}
+
+/** 2027-05-01 -> Saturday, May 1, 2027 */
+function dayLabel(iso) {
+  const p = iso.split('-').map(Number)
+  return WEEKDAY_NAMES[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()] + ', ' + MONTH_NAMES[p[1] - 1] + ' ' + p[2] + ', ' + p[0]
+}
+
+function validDay(y, m, d) {
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null
+  return dt.toISOString().slice(0, 10)
+}
+
+/**
+ * The day a line names: "today", "2027-06-01", "6/1/2027", "June", "June 15", "June 2027" or "June 1, 2027". A month
+ * without a year means its next occurrence from today (this month counts), as on the site's Paste a list.
+ */
+function codeDay(head, today) {
+  head = String(head).trim().replace(/[:=\s-]+$/, '').replace(/\s+(is|will be)$/i, '')
+    .replace(/^(?:the\s+)?(?:new\s+)?(?:(?:pool|gate)(?:\s+and\s+marina)?\s+)?(?:code\s+)?(?:for|from|on|starting|starts)\s+/i, '').trim()
+  if (/^(today|now)$/i.test(head)) return today
+  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(head)
+  if (m) return validDay(+m[1], +m[2], +m[3])
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(head)
+  if (m) return validDay(+m[3], +m[1], +m[2])
+  m = /^([A-Za-z]{3,9})\.?(?:\s+(\d{1,2})(?:st|nd|rd|th)?)?(?:,?\s+(\d{4}))?$/.exec(head)
+  if (!m) return null
+  const word = m[1].toLowerCase()
+  const month = MONTH_NAMES.findIndex(function (n) { return n.toLowerCase().indexOf(word) === 0 })
+  if (month < 0) return null
+  const t = today.split('-').map(Number)
+  const year = m[3] ? +m[3] : month + 1 >= t[1] ? t[0] : t[0] + 1
+  return validDay(year, month + 1, m[2] ? +m[2] : 1)
+}
+
+/**
+ * One line of an email: { line, startsOn, code } to add or change, { line, startsOn, remove: true } to remove, { line,
+ * unclear: true } for a line that names a day but no code we can use, or null for anything else (greetings, signatures).
+ * Codes need at least 3 keys, so "June 1" alone isn't read as code 1.
+ */
+function parseCodeLine(raw, today) {
+  const line = String(raw).replace(/^[\s*•>-]+/, '').trim()
+  if (!line || line.length > 120) return null
+  let m = /^(?:remove|delete|cancel)\s+(.+?)(?:\s+code)?$/i.exec(line) || /^(.+?)[:=\s-]+(?:remove|delete|cancel)$/i.exec(line)
+  if (m) {
+    const day = codeDay(m[1].replace(/^the\s+/i, ''), today)
+    return day ? { line: line, startsOn: day, remove: true } : { line: line, unclear: true }
+  }
+  m = /([0-9A-Za-z#*]{1,20})[.!]?\s*$/.exec(line)
+  const code = m ? m[1] : ''
+  const head = m ? line.slice(0, m.index) : line
+  const day = code ? codeDay(head, today) : null
+  if (day && code.length >= 3 && /[0-9#*]/.test(code)) return { line: line, startsOn: day, code: code }
+  if (day || codeDay(line, today)) return { line: line, unclear: true }
+  return null
+}
+
+/** The new part of an email body: quoted replies and signatures dropped. */
+function codeEmailLines(body) {
+  const out = []
+  const lines = String(body || '').split(/\r?\n/)
+  for (let i = 0; i < lines.length && out.length < 60; i++) {
+    const l = lines[i]
+    if (/^On .{0,200}wrote:\s*$/.test(l) || /^--\s*$/.test(l) || /^-{2,}\s*(Original|Forwarded) Message/i.test(l) || /^From:\s/.test(l)) break
+    if (/^\s*>/.test(l)) continue
+    out.push(l)
+  }
+  return out
+}
+
+/**
+ * True when Gmail authenticated the message for the sender's own domain: the Authentication-Results header that
+ * Google's own servers add (mx.google.com) shows DMARC passing for that From domain, or a passing DKIM signature from it.
+ */
+function senderAuthenticated(rawHeaders, email) {
+  const domain = String(email).split('@')[1]
+  if (!domain) return false
+  const ar = String(rawHeaders || '').replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/)
+    .filter(function (h) { return /^authentication-results:\s*mx\.google\.com\s*;/i.test(h) })[0]
+  if (!ar) return false
+  const v = ar.toLowerCase()
+  const d = domain.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const end = '(?![\\w.-])'
+  return new RegExp('dmarc=pass[^;]*header\\.from=' + d + end).test(v) ||
+    new RegExp('dkim=pass[^;]*header\\.(?:i=[^\\s;]*@|d=)' + d + end).test(v)
+}
+
+function emailOf(from) {
+  const m = /<([^>]+)>/.exec(String(from || ''))
+  return (m ? m[1] : String(from || '')).trim().toLowerCase()
+}
+
+function adminList(collection) {
+  const out = []
+  let token = ''
+  do {
+    const page = rosterRequest(collection + '?pageSize=300' + (token ? '&pageToken=' + encodeURIComponent(token) : ''))
+    ;(page.documents || []).forEach(function (d) { out.push({ id: decodeURIComponent(d.name.split('/').pop()), fields: d.fields || {} }) })
+    token = page.nextPageToken || ''
+  } while (token)
+  return out
+}
+
+function adminExists(path) {
+  return rosterRequest(path, { allowMissing: true }) !== null
+}
+
+function strField(fields, key) {
+  return fields[key] && fields[key].stringValue || ''
+}
+
+/** Board members, the property manager and maintenance keep the code. */
+function keepsCodeEmail(email) {
+  const key = encodeURIComponent(email)
+  return adminExists('boardMembers/' + key) || adminExists('managers/' + key) || adminExists('maintenance/' + key)
+}
+
+/** Every poolCodes doc, oldest first: { id, code, removed, fields }. */
+function poolCodeDocs() {
+  return adminList('poolCodes').map(function (d) {
+    return { id: d.id, code: strField(d.fields, 'code'), removed: !!(d.fields.removed && d.fields.removed.booleanValue), fields: d.fields }
+  }).sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0 })
+}
+
+/**
+ * Writes code changes and their codeLog entries in one commit, in the same shape as the site's saveCodes(). The log
+ * entry also says via: 'email'. A code that isn't changing keeps its "set at the gates" record; a new one starts unset.
+ */
+function commitCodeChanges(changes, existing, by) {
+  const base = 'projects/' + PROJECT_ID + '/databases/(default)/documents'
+  const s = function (v) { return { stringValue: v } }
+  const writes = []
+  changes.forEach(function (c) {
+    const logId = Utilities.getUuid().replace(/-/g, '')
+    const prev = existing.filter(function (e) { return e.id === c.startsOn })[0]
+    writes.push({
+      update: { name: base + '/codeLog/' + logId, fields: { action: s(c.action), startsOn: s(c.startsOn), code: s(c.code), by: s(by), via: s('email') } },
+      updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
+      currentDocument: { exists: false },
+    })
+    const fields = {
+      code: s(c.code), startsOn: s(c.startsOn), note: prev && prev.fields.note ? prev.fields.note : s(''),
+      removed: { booleanValue: c.action === 'removed' }, updatedBy: s(by), logId: s(logId),
+    }
+    if (prev && !prev.removed && prev.code === c.code && prev.fields.setAt) {
+      fields.setAt = prev.fields.setAt
+      fields.setBy = prev.fields.setBy
+    }
+    writes.push({ update: { name: base + '/poolCodes/' + c.startsOn, fields: fields }, updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }] })
+  })
+  adminRequest(FIRESTORE_URL + '/' + base + ':commit', { method: 'post', payload: JSON.stringify({ writes: writes }) })
+}
+
+/** The schedule from the code in use now, as lines for a reply. */
+function scheduleLines(codes, today) {
+  const live = codes.filter(function (c) { return !c.removed })
+  const current = live.filter(function (c) { return c.id <= today }).pop()
+  const lines = []
+  if (current) lines.push('- In use now: ' + current.code + ' (since ' + dayLabel(current.id) + ')')
+  live.filter(function (c) { return c.id > today }).forEach(function (c) { lines.push('- From ' + dayLabel(c.id) + ': ' + c.code) })
+  return lines.length ? lines : ['- No codes saved yet.']
+}
+
+/**
+ * Reads one email to the +codes address and makes its changes. { from, subject, body, headers } in, { reply, changes }
+ * out. Someone who doesn't keep the code gets no reply, so the address can't be used to send mail to strangers.
+ */
+function handleCodeEmail(msg) {
+  const from = emailOf(msg.from)
+  if (!from || !keepsCodeEmail(from)) return { reply: null, changes: [] }
+  if (!senderAuthenticated(msg.headers, from)) {
+    return { reply: 'Nothing changed. Gmail couldn\'t confirm this email came from ' + from + ', so it was ignored. If you sent it, change the code on the site instead: ' + SITE_URL + 'codes.html', changes: [] }
+  }
+  const today = todayIso()
+  let parsed = codeEmailLines(msg.body).map(function (l) { return parseCodeLine(l, today) }).filter(Boolean)
+  if (!parsed.some(function (p) { return p.startsOn })) {
+    const subject = String(msg.subject || '').replace(/^\s*((re|fwd?|fw)\s*:\s*)+/i, '')
+    const fromSubject = parseCodeLine(subject, today)
+    if (fromSubject && fromSubject.startsOn) parsed = [fromSubject].concat(parsed)
+  }
+  const codes = poolCodeDocs()
+  const byDay = {}
+  parsed.forEach(function (p) { if (p.startsOn) byDay[p.startsOn] = p })
+  const inUse = codes.filter(function (c) { return !c.removed && c.id <= today }).pop()
+  const changes = []
+  const saved = []
+  const notes = []
+  Object.keys(byDay).sort().slice(0, CODE_MAX_CHANGES).forEach(function (day) {
+    const p = byDay[day]
+    const prev = codes.filter(function (c) { return c.id === day })[0]
+    const active = prev && !prev.removed
+    if (day < today) {
+      notes.push(dayLabel(day) + ' has already passed, so it was left alone. For a code that starts now, write "today: " and the code.')
+    } else if (p.remove) {
+      if (!active) notes.push('There\'s no code from ' + dayLabel(day) + ' to remove.')
+      else {
+        changes.push({ startsOn: day, code: prev.code, action: 'removed' })
+        saved.push('- Removed ' + prev.code + ', planned for ' + dayLabel(day))
+      }
+    } else if (active && prev.code === p.code) {
+      notes.push(p.code + ' from ' + dayLabel(day) + ' was already saved.')
+    } else if (day === today && inUse && inUse.code === p.code) {
+      notes.push(p.code + ' is already the code in use.')
+    } else {
+      changes.push({ startsOn: day, code: p.code, action: prev ? 'changed' : 'added' })
+      saved.push('- From ' + dayLabel(day) + ': ' + p.code + (active ? ' (was ' + prev.code + ')' : ''))
+    }
+  })
+  if (changes.length) commitCodeChanges(changes, codes, from)
+  const after = changes.length ? poolCodeDocs() : codes
+  const unclear = parsed.filter(function (p) { return p.unclear }).map(function (p) { return p.line })
+
+  const out = []
+  if (saved.length) out.push('Saved:\n' + saved.join('\n'))
+  else if (!notes.length) out.push('Nothing changed: there\'s no code in this email. Write one per line, for example:\nJune 1: 1234\ntoday: 5678\nremove July 1')
+  if (notes.length) out.push(notes.join('\n'))
+  if (unclear.length) out.push('Couldn\'t read ' + (unclear.length === 1 ? 'this line' : 'these lines') + ':\n' + unclear.map(function (l) { return '- ' + l }).join('\n'))
+  out.push('The schedule now:\n' + scheduleLines(after, today).join('\n'))
+  if (changes.some(function (c) { return c.startsOn === today && c.action !== 'removed' })) {
+    out.push('After you set the new code at the gates, mark it as set: ' + SITE_URL + 'codes.html')
+  }
+  out.push('Owners, rental companies and Spencer\'s Cove members get an email about each new code ' + CODE_NOTICE_DAYS + ' days before it starts. A change to the code in use goes out within the hour (from 7 AM to 9 PM).')
+  return { reply: out.join('\n\n'), changes: changes }
+}
+
+/** The trigger, every 5 minutes: handles new emails to the +codes address from the last 3 days. */
+function readCodeInbox() {
+  const lock = LockService.getScriptLock()
+  if (!lock.tryLock(5000)) return
+  try {
+    const props = PropertiesService.getScriptProperties()
+    const me = hoaEmail()
+    const inbox = codeInboxAddress(me)
+    const done = JSON.parse(props.getProperty('CODE_INBOX_DONE') || '[]')
+    GmailApp.search('deliveredto:' + inbox + ' newer_than:3d', 0, 30).forEach(function (thread) {
+      thread.getMessages().forEach(function (m) {
+        const id = m.getId()
+        if (done.indexOf(id) >= 0) return
+        done.push(id)
+        const from = emailOf(m.getFrom())
+        if (!from || from === me) return
+        if ((m.getTo() + ',' + m.getCc()).toLowerCase().indexOf(inbox) < 0) return
+        const raw = m.getRawContent()
+        const end = raw.search(/\r?\n\r?\n/)
+        let result
+        try {
+          result = handleCodeEmail({ from: from, subject: m.getSubject(), body: m.getPlainBody(), headers: end > 0 ? raw.slice(0, end) : raw })
+        } catch (e) {
+          console.error('readCodeInbox: ' + e)
+          result = keepsCodeEmail(from) ? { reply: 'Nothing changed: something went wrong. Try again in a few minutes, or change the code on the site: ' + SITE_URL + 'codes.html' } : {}
+        }
+        if (result.reply) m.reply(result.reply, { replyTo: inbox, name: 'Island Creek HOA' })
+      })
+    })
+    props.setProperty('CODE_INBOX_DONE', JSON.stringify(done.slice(-300)))
+  } finally {
+    lock.releaseLock()
+  }
+}
+
+/**
+ * Everyone who gets code emails, by email: approved owners, board members and the property manager ('owner', 'board'),
+ * rental companies ('rental'), and Spencer's Cove members whose dues run through today or later ('cove', with
+ * `through`). Someone on two lists gets the one that sees the most. Never maintenance (they set the code) or vendors.
+ */
+function codeRecipients(today) {
+  const rank = { owner: 0, board: 0, rental: 1, cove: 2 }
+  const out = {}
+  const add = function (email, kind, through) {
+    email = String(email || '').trim().toLowerCase()
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return
+    if (out[email] && rank[out[email].kind] <= rank[kind]) return
+    out[email] = { email: email, kind: kind, through: through || '' }
+  }
+  adminList('boardMembers').forEach(function (d) { add(d.id, 'board') })
+  adminList('managers').forEach(function (d) { add(d.id, 'board') })
+  adminList('members').forEach(function (d) {
+    if (strField(d.fields, 'status') === 'approved' && strField(d.fields, 'kind') !== 'vendor') add(strField(d.fields, 'email'), 'owner')
+  })
+  adminList('pmcs').forEach(function (d) { add(d.id, 'rental') })
+  adminList('coveMembers').forEach(function (d) {
+    const through = strField(d.fields, 'paidThrough')
+    if (/^\d{4}-\d{2}-\d{2}$/.test(through) && through >= today) add(d.id, 'cove', through)
+  })
+  // People who asked to stop: the board lists them in the CODE_MAIL_OFF Script Property, separated by commas.
+  String(PropertiesService.getScriptProperties().getProperty('CODE_MAIL_OFF') || '').toLowerCase().split(/[,\s]+/)
+    .forEach(function (e) { delete out[e] })
+  return Object.keys(out).sort().map(function (k) { return out[k] })
+}
+
+function seesCode(person, code) {
+  return person.kind !== 'cove' || code.id <= person.through
+}
+
+const WHO_YOU_ARE = {
+  owner: 'an Island Creek owner',
+  board: 'an Island Creek HOA board member or property manager',
+  rental: 'a rental company for Island Creek houses',
+  cove: 'a Spencer\'s Cove pool and marina member',
+}
+
+/** One person's email: every code that's new for them, with when each starts and what replaces it. */
+function codeEmailFor(person, codes, live, ledgers, today) {
+  const lines = codes.map(function (c) {
+    const l = ledgers[c.id]
+    const told = l.replaced && (l.told || []).indexOf(person.email) >= 0 ? ' It replaces ' + l.replaced + '.' : ''
+    const next = live.filter(function (n) { return n.id > c.id })[0]
+    const until = next && seesCode(person, next) ? ' It stays in effect until ' + dayLabel(next.id) + '.' : ''
+    if (c.id > today) return 'From ' + dayLabel(c.id) + ', the pool and marina gates open with ' + c.code + '.' + told + until
+    if (c.id === today && told) return 'From today, ' + dayLabel(c.id) + ', the pool and marina gates open with ' + c.code + '.' + told + until
+    return 'The pool and marina gates now open with ' + c.code + '.' + told + until
+  })
+  const first = codes[0]
+  const subject = codes.length > 1 ? 'Pool and marina codes'
+    : first.id > today ? 'New pool and marina code from ' + MONTH_NAMES[Number(first.id.slice(5, 7)) - 1] + ' ' + Number(first.id.slice(8)) + ''
+    : 'Pool and marina code now in use'
+  const body = ['Hello,', '', lines.join('\n\n'), '',
+    'See the code any time at ' + SITE_URL + 'codes.html (log in with this email).']
+  if (person.kind === 'cove') body.push('Your Spencer\'s Cove dues are paid through ' + dayLabel(person.through) + ', so you get the codes up to then.')
+  body.push('', 'You get this email as ' + WHO_YOU_ARE[person.kind] + ' with a login on the Island Creek HOA site. To stop these emails, reply and say so.')
+  return { subject: subject, body: body.join('\n') }
+}
+
+/** How many more emails can go out today. A sending service would answer from its own limit here. */
+function codeMailQuota() {
+  return MailApp.getRemainingDailyQuota() - MAIL_RESERVE
+}
+
+/** Sends one code email. The one place to change to move code emails to a sending service. */
+function sendCodeEmail(to, mail) {
+  MailApp.sendEmail({ to: to, subject: mail.subject, body: mail.body, name: 'Island Creek HOA' })
+}
+
+/** The hourly trigger. Sends only from 7 AM to 9 PM Eastern. */
+function sendCodeEmails() {
+  const hour = Number(Utilities.formatDate(new Date(), TIME_ZONE, 'H'))
+  if (hour < CODE_MAIL_HOURS.from || hour >= CODE_MAIL_HOURS.to) return { skipped: true }
+  return codeEmailRun(true)
+}
+
+/** Run from the editor: lists who would get which code email now, and sends nothing. */
+function previewCodeEmails() {
+  const r = codeEmailRun(false)
+  Logger.log(r.summary)
+  return r
+}
+
+/**
+ * Works out which codes people should hear about (the one in use and any starting within CODE_NOTICE_DAYS), and who
+ * hasn't had each yet. Script Properties keep one ledger per code (CODE_MAIL_<date>: the code and who got it), so a
+ * changed code goes to everyone again, and someone added later still gets the code in use. On the very first run the
+ * code already in use counts as sent to everyone, so turning this on doesn't email everybody at once.
+ */
+function codeEmailRun(send) {
+  const props = PropertiesService.getScriptProperties()
+  const today = todayIso()
+  const live = poolCodeDocs().filter(function (c) { return !c.removed })
+  const current = live.filter(function (c) { return c.id <= today }).pop()
+  const due = (current ? [current] : []).concat(live.filter(function (c) { return c.id > today && c.id <= addDays(today, CODE_NOTICE_DAYS) }))
+  const people = codeRecipients(today)
+  const ledgers = {}
+  const first = !props.getProperty('CODE_MAIL_STARTED')
+  const ledgerOf = function (c) {
+    return ledgers[c.id] || JSON.parse(props.getProperty('CODE_MAIL_' + c.id) || 'null')
+  }
+  due.forEach(function (c) {
+    const old = ledgerOf(c)
+    if (old && old.code === c.code) { ledgers[c.id] = old; return }
+    // A new code replaces the one saved for its day before (a change), or else the code before it in the schedule.
+    const before = live.filter(function (b) { return b.id < c.id }).pop()
+    const prior = old || (before ? ledgerOf(before) : null)
+    ledgers[c.id] = { code: c.code, sent: [], replaced: prior ? prior.code : '', told: prior ? prior.sent : [] }
+    if (first && c === current) ledgers[c.id].sent = people.filter(function (p) { return seesCode(p, c) }).map(function (p) { return p.email })
+  })
+  let quota = send ? codeMailQuota() : Infinity
+  const sent = []
+  const waiting = []
+  people.forEach(function (p) {
+    const theirs = due.filter(function (c) { return seesCode(p, c) && ledgers[c.id].sent.indexOf(p.email) < 0 })
+    if (!theirs.length) return
+    if (quota <= 0) { waiting.push(p.email); return }
+    const mail = codeEmailFor(p, theirs, live, ledgers, today)
+    if (send) sendCodeEmail(p.email, mail)
+    quota--
+    theirs.forEach(function (c) { ledgers[c.id].sent.push(p.email) })
+    sent.push({ email: p.email, kind: p.kind, subject: mail.subject, body: mail.body })
+  })
+  if (send) {
+    if (first) props.setProperty('CODE_MAIL_STARTED', today)
+    const keep = {}
+    due.forEach(function (c) {
+      keep['CODE_MAIL_' + c.id] = true
+      props.setProperty('CODE_MAIL_' + c.id, JSON.stringify(ledgers[c.id]))
+    })
+    Object.keys(props.getProperties()).forEach(function (k) {
+      if (/^CODE_MAIL_\d{4}-\d{2}-\d{2}$/.test(k) && !keep[k]) props.deleteProperty(k)
+    })
+    const status = JSON.parse(props.getProperty('CODE_MAIL_STATUS') || '{}')
+    if (sent.length) { status.lastAt = new Date().toISOString(); status.lastCount = sent.length }
+    status.waiting = waiting.length
+    props.setProperty('CODE_MAIL_STATUS', JSON.stringify(status))
+  }
+  const summary = (send ? 'Sent ' : 'Would send ') + sent.length + ' code email' + (sent.length === 1 ? '' : 's') +
+    (sent.length ? ':\n  ' + sent.map(function (m) { return m.email + ' (' + m.kind + '): ' + m.subject }).join('\n  ') : '.') +
+    (waiting.length ? '\nWaiting for the daily limit: ' + waiting.join(', ') : '') +
+    (first && current ? '\nFirst run: the code in use now (' + dayLabel(current.id) + ') counts as already sent.' : '')
+  return { sent: sent, waiting: waiting, summary: summary }
+}
+
+/** Creates the inbox and code email triggers, or leaves them if they exist. setup() calls it. */
+function installCodeTriggers() {
+  const have = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction() })
+  if (have.indexOf('readCodeInbox') < 0) ScriptApp.newTrigger('readCodeInbox').timeBased().everyMinutes(5).create()
+  if (have.indexOf('sendCodeEmails') < 0) ScriptApp.newTrigger('sendCodeEmails').timeBased().everyHours(1).create()
+  return 'Code triggers set: inbox every 5 minutes, code emails hourly. Code changes go to ' + codeInboxAddress(hoaEmail())
+}
+
+/** Keepers of the code, for the Codes page: where to email changes, and how code emails are going. */
+function codeMail(req) {
+  const user = signedIn(req.idToken)
+  if (!isStaff(user) && firestoreGet('maintenance/' + encodeURIComponent(user.email), user.idToken) === null) {
+    fail('not-allowed', 'Only the board, the property manager and maintenance can see this')
+  }
+  const on = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'readCodeInbox' })
+  const status = JSON.parse(PropertiesService.getScriptProperties().getProperty('CODE_MAIL_STATUS') || '{}')
+  return {
+    on: on, address: codeInboxAddress(hoaEmail()), noticeDays: CODE_NOTICE_DAYS,
+    lastAt: status.lastAt || '', lastCount: status.lastCount || 0, waiting: status.waiting || 0,
+  }
 }
