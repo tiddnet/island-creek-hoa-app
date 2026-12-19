@@ -121,6 +121,8 @@ t("an owner can't create a key", site("createAssistantKey", { label: "Muse" }, o
 const made = site("createAssistantKey", { label: "Muse" }, sam)
 const key = made.result?.key
 t("a keeper creates a key, shown once", /^ick_[0-9a-f]{64}$/.test(key) && made.result.item.label === "Muse")
+const days = (Date.parse(made.result.item.expires) - Date.now()) / 864e5
+t("a key expires in 90 days", days > 89.9 && days <= 90)
 t("only the key's hash is stored", ![...props.values()].some((v) => v.includes(key)) && [...props.keys()].some((k) => k.startsWith("AKEY_")))
 t("the keeper's keys list without the key", JSON.stringify(site("assistantKeys", {}, sam).result.keys.map((k) => k.label)) === '["Muse"]' && !JSON.stringify(site("assistantKeys", {}, sam)).includes(key))
 
@@ -135,10 +137,13 @@ const c3 = get(`poolCodes/${plus(3)}`)
 t("save adds a code", s1.ok && s1.result.changed && c3?.code.stringValue === "2222")
 t("written like the site: startsOn, updatedBy, logId, updatedAt, not set", c3.startsOn.stringValue === plus(3) && c3.updatedBy.stringValue === "sam@gmail.com" && c3.logId && c3.updatedAt.timestampValue && !c3.setAt && c3.removed.booleanValue === false)
 const log1 = list("codeLog")
+const alert = sentMail.at(-1)
+t("each change emails the board, the property manager and the key's owner", sentMail.length === 1 && /changed by Muse/.test(alert.subject) && alert.to.split(",").sort().join() === "pat@example.com,sam@gmail.com,todd@example.com" && /Saved 2222/.test(alert.body) && /revoke/.test(alert.body))
+t("the answer says the board was told", /board and the property manager were emailed/.test(s1.result.message))
 t("logged, by assistant", log1.length === 1 && log1[0].via.stringValue === "assistant" && log1[0].by.stringValue === "sam@gmail.com" && log1[0].action.stringValue === "added" && log1[0].at.timestampValue)
 t("a past date is refused", /already passed/.test(post({ action: "codes.save", key, starts_on: plus(-5), code: "4444" }).message) && get(`poolCodes/${plus(-5)}`) === null)
 t("a bad code is refused", post({ action: "codes.save", key, starts_on: plus(3), code: "12 34" }).error === "bad-request")
-t("the same code again: no change", post({ action: "codes.save", key, starts_on: plus(3), code: "2222" }).result.changed === false && list("codeLog").length === 1)
+t("the same code again: no change, no email", post({ action: "codes.save", key, starts_on: plus(3), code: "2222" }).result.changed === false && list("codeLog").length === 1 && sentMail.length === 1)
 t("today's code that's already in use: no change", post({ action: "codes.save", key, starts_on: "today", code: "1111" }).result.changed === false && get(`poolCodes/${today}`) === null)
 
 // --- MCP
@@ -168,14 +173,22 @@ http("delete", `${DOCS}/maintenance/sam@gmail.com`, { headers: admin })
 t("removed from maintenance: key stops working", post({ action: "codes.list", key }).error === "not-allowed")
 put("maintenance/sam@gmail.com", { name: "Sam" })
 
+// An expired key stops working
+const old = site("createAssistantKey", { label: "Old" }, sam).result
+const oldProp = [...props.entries()].find(([, v]) => JSON.parse(v).id === old.item.id)
+props.set(oldProp[0], JSON.stringify({ ...JSON.parse(oldProp[1]), expires: new Date(Date.now() - 1000).toISOString() }))
+t("an expired key stops working, and says so", post({ action: "codes.list", key: old.key }).error === "bad-key" && /expired/.test(post({ action: "codes.list", key: old.key }).message))
+site("revokeAssistantKey", { id: old.item.id }, sam)
+
 // --- Code emails
 let run = api.codeEmailRun(true)
 t("first run: the code in use counts as sent; the one starting in 3 days goes to everyone", run.sent.length === 5 && run.sent.every((m) => /New pool and marina code from/.test(m.subject) && /open with 2223/.test(m.body) && !/now open with/.test(m.body)))
-t("mail goes to one person at a time", sentMail.length === 5 && sentMail.every((m) => !m.bcc && !m.cc && m.name === "Island Creek HOA"))
+const codeMails = () => sentMail.filter((m) => !/changed by/.test(m.subject))
+t("mail goes to one person at a time", codeMails().length === 5 && codeMails().every((m) => !m.bcc && !m.cc && !m.to.includes(",") && m.name === "Island Creek HOA"))
 t("Cove member's email says their dues date", /dues are paid through/.test(run.sent.find((m) => m.email === "paid@example.com").body))
 post({ action: "codes.save", key, starts_on: plus(60), code: "5151" })
 run = api.codeEmailRun(true)
-t("codes beyond the notice window wait", run.sent.length === 0 && !sentMail.some((m) => /5151/.test(m.body)))
+t("codes beyond the notice window wait", run.sent.length === 0 && !codeMails().some((m) => /5151/.test(m.body)))
 run = api.codeEmailRun(true)
 t("second run sends nothing new", run.sent.length === 0)
 
@@ -210,9 +223,25 @@ t("the rest go on the next run", run.sent.length === 2 && run.waiting.length ===
 
 // Preview sends nothing
 put(`poolCodes/${plus(2)}`, { code: "2020", startsOn: plus(2), updatedBy: "x", removed: false })
-const before = sentMail.length
+const before = codeMails().length
 run = api.codeEmailRun(false)
-t("preview sends nothing and records nothing", sentMail.length === before && run.sent.length > 0 && api.codeEmailRun(false).sent.length === run.sent.length)
+t("preview sends nothing and records nothing", codeMails().length === before && run.sent.length > 0 && api.codeEmailRun(false).sent.length === run.sent.length)
+
+// Daily limits on assistant changes
+const useKey = [...props.keys()].find((k) => k.startsWith("AUSE_"))
+const use = JSON.parse(props.get(useKey))
+props.set(useKey, JSON.stringify({ ...use, keys: { ...use.keys, [made.result.item.id]: 10 } }))
+const capped = post({ action: "codes.save", key, starts_on: plus(9), code: "9090" })
+t("a key stops at 10 changes a day", capped.error === "limit" && get(`poolCodes/${plus(9)}`) === null)
+const second = site("createAssistantKey", { label: "Second" }, sam).result
+props.set(useKey, JSON.stringify({ total: 20, keys: {} }))
+t("all keys together stop at 20 a day", post({ action: "codes.save", key: second.key, starts_on: plus(9), code: "9090" }).error === "limit")
+t("MCP: the limit comes back as a tool error", rpc("tools/call", { name: "save_pool_code", arguments: { starts_on: plus(9), code: "9090" } }).result.isError === true)
+t("reading still works at the limit", post({ action: "codes.list", key }).ok)
+props.set("AUSE_2000-01-01", "{}")
+props.set(useKey, JSON.stringify({ total: 0, keys: {} }))
+post({ action: "codes.save", key, starts_on: plus(9), code: "9090" })
+t("old day counters are cleared", !props.has("AUSE_2000-01-01"))
 
 // Someone who asked to stop
 props.set("CODE_MAIL_OFF", "Owner1@example.com, nobody@example.com")

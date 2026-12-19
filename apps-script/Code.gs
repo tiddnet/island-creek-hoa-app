@@ -1227,10 +1227,23 @@ function codeMail(req) {
  *     ...arguments } like the site does, or GET <web app URL>?key=<key>&action=codes.list to read.
  *   - Changes go through commitCodeChanges with via 'assistant', so they show in the change log, and code emails
  *     follow from sendCodeEmails as for changes made on the site.
+ *
+ * Without a sign-in step (that needs a server that reads headers, such as Cloudflare Workers), a leaked link is the risk,
+ * so the damage it can do is kept small and seen quickly:
+ *   - A key can only read and change pool and marina codes, never anything else, and never a day that has passed.
+ *   - It expires after KEY_DAYS days.
+ *   - Each change is emailed at once to the board, the property manager and the key's owner, naming the assistant, so
+ *     a change nobody expected is noticed and the key revoked.
+ *   - At most KEY_DAILY_CHANGES changes a day per key, and ALL_KEYS_DAILY_CHANGES for all keys together.
  */
 const KEY_PREFIX = 'AKEY_'
 const KEY_RE = /^ick_[0-9a-f]{64}$/
 const MAX_KEYS = 5
+/** A key works for 90 days; then the keeper makes a new one. */
+const KEY_DAYS = 90
+/** Changes an assistant can make in a day (Eastern): per key, and for all keys together. */
+const KEY_DAILY_CHANGES = 10
+const ALL_KEYS_DAILY_CHANGES = 20
 const MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 
 function keyHash(key) {
@@ -1247,7 +1260,7 @@ function keysOf(email) {
 }
 
 function keyView(r) {
-  return { id: r.id, label: r.label, created: r.created, lastUsed: r.lastUsed || '' }
+  return { id: r.id, label: r.label, created: r.created, lastUsed: r.lastUsed || '', expires: r.expires || '' }
 }
 
 /** Keepers: a new key for their assistant. The key itself is returned only now. */
@@ -1259,7 +1272,11 @@ function createAssistantKey(req) {
     if (keysOf(user.email).length >= MAX_KEYS) fail('too-many', 'You have ' + MAX_KEYS + ' assistant keys. Revoke one you no longer use first.')
     const key = 'ick_' + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '')
     const hash = keyHash(key)
-    const rec = { id: hash.slice(0, 12), email: user.email, label: cleanField(req.label, 60) || 'Assistant', created: new Date().toISOString(), lastUsed: '' }
+    const now = new Date()
+    const rec = {
+      id: hash.slice(0, 12), email: user.email, label: cleanField(req.label, 60) || 'Assistant',
+      created: now.toISOString(), expires: new Date(now.getTime() + KEY_DAYS * 24 * 60 * 60 * 1000).toISOString(), lastUsed: '',
+    }
     PropertiesService.getScriptProperties().setProperty(KEY_PREFIX + hash, JSON.stringify(rec))
     return { key: key, item: keyView(rec) }
   } finally {
@@ -1294,6 +1311,7 @@ function keyOwner(key) {
   const raw = props.getProperty(name)
   if (!raw) fail('bad-key', 'This assistant key was revoked or doesn\'t exist. Create a new one on the Codes page.')
   const rec = JSON.parse(raw)
+  if (!rec.expires || new Date(rec.expires).getTime() <= Date.now()) fail('bad-key', 'This assistant key expired on ' + dayLabel(String(rec.expires || rec.created).slice(0, 10)) + '. Create a new one on the Codes page.')
   if (!keepsCodeAdmin(rec.email)) fail('not-allowed', rec.email + ' no longer keeps the pool and marina code, so this key doesn\'t work.')
   // Record use at most once an hour, to keep Script Properties writes down.
   if (!rec.lastUsed || Date.now() - new Date(rec.lastUsed).getTime() > 60 * 60 * 1000) {
@@ -1301,6 +1319,45 @@ function keyOwner(key) {
     props.setProperty(name, JSON.stringify(rec))
   }
   return rec
+}
+
+/** Counts a change against today's limits, or refuses it. Counters live in Script Properties (AUSE_<day>). */
+function takeChange(owner) {
+  const props = PropertiesService.getScriptProperties()
+  const day = todayIso()
+  const lock = LockService.getScriptLock()
+  lock.waitLock(20000)
+  try {
+    const name = 'AUSE_' + day
+    const use = JSON.parse(props.getProperty(name) || '{"total":0,"keys":{}}')
+    if ((use.keys[owner.id] || 0) >= KEY_DAILY_CHANGES) fail('limit', 'This assistant key has made ' + KEY_DAILY_CHANGES + ' changes today, the most a day. Try again tomorrow, or change the code on the site.')
+    if (use.total >= ALL_KEYS_DAILY_CHANGES) fail('limit', 'Assistants have made ' + ALL_KEYS_DAILY_CHANGES + ' code changes today, the most a day. Try again tomorrow, or change the code on the site.')
+    use.keys[owner.id] = (use.keys[owner.id] || 0) + 1
+    use.total++
+    props.setProperty(name, JSON.stringify(use))
+    Object.keys(props.getProperties()).forEach(function (k) { if (/^AUSE_/.test(k) && k !== name) props.deleteProperty(k) })
+  } finally {
+    lock.releaseLock()
+  }
+}
+
+/** Emails the board, the property manager and the key's owner about an assistant's change, at once. */
+function alertChange(owner, what) {
+  const to = {}
+  adminList('boardMembers').forEach(function (d) { to[d.id.toLowerCase()] = true })
+  adminList('managers').forEach(function (d) { to[d.id.toLowerCase()] = true })
+  to[owner.email] = true
+  const body = [
+    owner.label + ', the AI assistant of ' + owner.email + ', changed the pool and marina code:', '',
+    '  ' + what, '',
+    'If nobody expected this, revoke the key on the Codes page (' + owner.email + ' can do it there) and fix the code: ' + SITE_URL + 'codes.html',
+    '', 'Every change an assistant makes is emailed to the board, the property manager and the key\'s owner.',
+  ].join('\n')
+  try {
+    MailApp.sendEmail({ to: Object.keys(to).join(','), subject: 'Pool and marina code changed by ' + owner.label, body: body, name: 'Island Creek HOA' })
+  } catch (e) {
+    console.error('alertChange: ' + e)
+  }
 }
 
 function codeView(c) {
@@ -1347,11 +1404,13 @@ function apiSaveCode(owner, args) {
   if ((same || (!prev && day === today && inUse && inUse.code === code)) && !setNow) {
     return { changed: false, message: code + ' is already the code from ' + dayLabel(same ? day : inUse.id) + '.', schedule: apiCodes() }
   }
+  takeChange(owner)
   commitCodeChanges([{ startsOn: day, code: code, note: note, action: prev ? 'changed' : 'added', setNow: setNow }], codes, owner.email, 'assistant')
+  const what = 'Saved ' + code + ' from ' + dayLabel(day) + (active && prev.code !== code ? ' (was ' + prev.code + ')' : '') + '.'
+  alertChange(owner, what + (setNow ? ' Marked as set at the gates.' : ''))
   return {
     changed: true,
-    message: 'Saved ' + code + ' from ' + dayLabel(day) + (active && prev.code !== code ? ' (was ' + prev.code + ')' : '') + '.' +
-      (day === today && !setNow ? ' It isn\'t marked as set at the gates yet.' : ''),
+    message: what + (day === today && !setNow ? ' It isn\'t marked as set at the gates yet.' : '') + ' The board and the property manager were emailed about it.',
     schedule: apiCodes(),
   }
 }
@@ -1363,8 +1422,11 @@ function apiRemoveCode(owner, args) {
   const codes = poolCodeDocs()
   const prev = codes.filter(function (c) { return c.id === day && !c.removed })[0]
   if (!prev) fail('not-found', 'There\'s no code from ' + dayLabel(day) + ' to remove.')
+  takeChange(owner)
   commitCodeChanges([{ startsOn: day, code: prev.code, action: 'removed' }], codes, owner.email, 'assistant')
-  return { changed: true, message: 'Removed ' + prev.code + ', planned for ' + dayLabel(day) + '.', schedule: apiCodes() }
+  const what = 'Removed ' + prev.code + ', planned for ' + dayLabel(day) + '.'
+  alertChange(owner, what)
+  return { changed: true, message: what + ' The board and the property manager were emailed about it.', schedule: apiCodes() }
 }
 
 /** Plain HTTP: { action: 'codes.list' | 'codes.save' | 'codes.remove', key, ...arguments }. */
@@ -1389,7 +1451,7 @@ const MCP_TOOLS = [
   {
     name: 'save_pool_code',
     title: 'Save a pool and marina code',
-    description: 'Adds or changes the Island Creek pool and marina gate code from a day. Owners, rental companies and Spencer\'s Cove members see it on the site at once and get an email a few days before it starts (or within the hour if it starts today). Confirm the code and date with the person first.',
+    description: 'Adds or changes the Island Creek pool and marina gate code from a day. Owners, rental companies and Spencer\'s Cove members see it on the site at once and get an email a few days before it starts (or within the hour if it starts today). Each change is emailed to the board and property manager. Confirm the code and date with the person first.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1458,6 +1520,7 @@ function mcp(msg, key) {
     return error(-32601, 'Method not found')
   } catch (e) {
     if (e.code === 'bad-key' || e.code === 'not-allowed') return error(-32001, String(e.message))
+    if (e.code) return error(-32000, String(e.message))
     console.error(e)
     return error(-32603, 'Something went wrong')
   }

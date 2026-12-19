@@ -137,9 +137,18 @@ that doesn't can still use the plain HTTP calls below.
 `"codes.remove"` with `starts_on`) changes them. Answers are `{ "ok": true, "result": ... }` or `{ "ok": false,
 "error", "message" }`.
 
-Days that have passed are refused. Every change shows in the change log, marked *by assistant*, and code emails follow
-as for changes made on the site. An OAuth sign-in for connectors (no key in the link) would need a server that can read
-headers, such as Cloudflare Workers' free plan; that's the one thing here that would need a new sign-up.
+**Keeping a leaked link from doing much.** With no sign-in step, a key in the wrong hands is the risk, so:
+
+- A key can only read and change pool and marina codes, nothing else on the site, and never a day that has passed.
+- It expires after 90 days; the keeper makes a new one on the Codes page.
+- Every change is emailed at once to the board, the property manager and the key's owner, naming the assistant, so
+  an unexpected change is noticed and the key revoked.
+- A key can make at most 10 changes a day, and all keys together 20 (Eastern days). Reading isn't limited.
+- Every change shows in the change log, marked *by assistant*, and can be put back on the site.
+
+Code emails follow as for changes made on the site. An OAuth sign-in for connectors (no key in the link) would need a
+server that can read headers, such as Cloudflare Workers' free plan; that's the one thing here that would need a new
+sign-up, and it can be added later without changing the tools.
 
 ## Code emails (December 2026)
 

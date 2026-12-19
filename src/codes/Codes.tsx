@@ -243,6 +243,7 @@ function AssistantAccess({ user }: { user: User }) {
     <Stack gap="md">
       <Heading level={2}>Assistant access</Heading>
       <Text>Let your AI assistant check and change the codes for you. Create a key, then add its connector link to your assistant as a custom connector (MCP). Anyone with the link can change the codes, so keep it private.</Text>
+      <Text tone="muted">Each key works for 90 days and makes up to 10 changes a day. It can't change a code that has already started. Every change is emailed to the board, the property manager and you, so revoke the key if one surprises you.</Text>
       {made ? (
         <Tile>
           <Stack gap="md">
@@ -282,7 +283,11 @@ function AssistantAccess({ user }: { user: User }) {
             <ContainedListItem
               key={k.id}
               icon={Password}
-              subtitle={[`Created ${formatDay(k.created.slice(0, 10))}`, k.lastUsed ? `last used ${formatDay(k.lastUsed.slice(0, 10))}` : "not used yet"].join(" · ")}
+              tone={k.expires && k.expires <= new Date().toISOString() ? "warning" : undefined}
+              subtitle={[
+                k.expires && k.expires <= new Date().toISOString() ? `Expired ${formatDay(k.expires.slice(0, 10))}` : `Expires ${formatDay(k.expires.slice(0, 10))}`,
+                k.lastUsed ? `last used ${formatDay(k.lastUsed.slice(0, 10))}` : "not used yet",
+              ].join(" · ")}
               action={<Button size="sm" variant="danger-ghost" onClick={() => setRevoking(k)}>Revoke</Button>}
             >
               {k.label}

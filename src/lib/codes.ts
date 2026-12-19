@@ -180,7 +180,7 @@ export function useCodeMail(user: User | undefined, enabled: boolean) {
  * Assistant keys: a keeper's AI assistant uses one to read and change the codes through the bridge (MCP or plain HTTP).
  * The key is shown once, when it's made; the bridge keeps only its hash.
  */
-export type AssistantKey = { id: string; label: string; created: string; lastUsed: string }
+export type AssistantKey = { id: string; label: string; created: string; lastUsed: string; expires: string }
 
 /** `undefined` while loading, `null` if the bridge doesn't have keys yet (an older deployment). */
 export function useAssistantKeys(user: User | undefined, enabled: boolean) {
