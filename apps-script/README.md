@@ -139,7 +139,8 @@ that doesn't can still use the plain HTTP calls below.
 
 **Keeping a leaked link from doing much.** With no sign-in step, a key in the wrong hands is the risk, so:
 
-- A key can only read and change pool and marina codes, nothing else on the site, and never a day that has passed.
+- A key can only read and change pool and marina code records, nothing else on the site. The portal only records the
+  code set at the gates, so any record can be changed, including the code in use and earlier ones.
 - It expires after 90 days; the keeper makes a new one on the Codes page.
 - Every change is emailed at once to the board, the property manager and the key's owner, naming the assistant, so
   an unexpected change is noticed and the key revoked.

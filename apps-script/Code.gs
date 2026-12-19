@@ -1230,7 +1230,9 @@ function codeMail(req) {
  *
  * Without a sign-in step (that needs a server that reads headers, such as Cloudflare Workers), a leaked link is the risk,
  * so the damage it can do is kept small and seen quickly:
- *   - A key can only read and change pool and marina codes, never anything else, and never a day that has passed.
+ *   - A key can only read and change pool and marina code records, never anything else. The portal only records the
+ *     code set at the gates and tells people; it changes nothing at the keypads. So any record can be changed, the
+ *     code in use and earlier ones included (Todd, 2026-12-19), and each change is logged and alerted.
  *   - It expires after KEY_DAYS days.
  *   - Each change is emailed at once to the board, the property manager and the key's owner, naming the assistant, so
  *     a change nobody expected is noticed and the key revoked.
@@ -1383,7 +1385,6 @@ function apiCodes() {
 function apiDay(value, today) {
   const day = codeDay(String(value || ''), today)
   if (!day) fail('bad-request', 'starts_on must be a date such as 2027-06-01, "June 1" or "today".')
-  if (day < today) fail('bad-request', dayLabel(day) + ' has already passed. For a code that starts now, use "today".')
   return day
 }
 
@@ -1455,7 +1456,7 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        starts_on: { type: 'string', description: 'The day it starts: YYYY-MM-DD, a date like "June 1", or "today". Not a day that has passed.' },
+        starts_on: { type: 'string', description: 'The day it starts: YYYY-MM-DD, a date like "June 1", or "today". To correct the code in use (or an earlier one), give its starts_on from get_pool_codes; "today" starts a new code from today.' },
         code: { type: 'string', description: 'The keypad code: 1 to 20 digits, letters, * or #.' },
         note: { type: 'string', description: 'Optional note, such as why it changed early.' },
         set_at_gates: { type: 'boolean', description: 'For a code starting today only: true if the keypads have already been reset to it.' },

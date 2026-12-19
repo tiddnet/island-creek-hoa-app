@@ -243,7 +243,7 @@ function AssistantAccess({ user }: { user: User }) {
     <Stack gap="md">
       <Heading level={2}>Assistant access</Heading>
       <Text>Let your AI assistant check and change the codes for you. Create a key, then add its connector link to your assistant as a custom connector (MCP). Anyone with the link can change the codes, so keep it private.</Text>
-      <Text tone="muted">Each key works for 90 days and makes up to 10 changes a day. It can't change a code that has already started. Every change is emailed to the board, the property manager and you, so revoke the key if one surprises you.</Text>
+      <Text tone="muted">Each key works for 90 days and makes up to 10 changes a day. Every change is emailed to the board, the property manager and you, so revoke the key if one surprises you.</Text>
       {made ? (
         <Tile>
           <Stack gap="md">
