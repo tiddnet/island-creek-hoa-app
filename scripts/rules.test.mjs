@@ -316,7 +316,8 @@ await t("owner can't publish on another lot", assertFails(setDoc(doc(han, "house
 await t("owner publishes an exact copy", assertSucceeds(setDoc(doc(han, "houses", LOT, "reviews", "r1"), review)))
 await t("anyone reads published reviews", assertSucceeds(getDocs(collection(anon, "houses", LOT, "reviews"))))
 await t("anon can't remove a review", assertFails(deleteDoc(doc(anon, "houses", LOT, "reviews", "r1"))))
-await t("board removes a review", assertSucceeds(deleteDoc(doc(todd, "houses", LOT, "reviews", "r1"))))
+await t("a removed board member can't remove a review", assertFails(deleteDoc(doc(todd, "houses", LOT, "reviews", "r1"))))
+await t("board removes a review", assertSucceeds(deleteDoc(doc(bob, "houses", LOT, "reviews", "r1"))))
 await t("owner adds a photo", assertSucceeds(setDoc(doc(han, "houses", LOT, "photos", "1"), photo)))
 await t("anyone reads photos", assertSucceeds(getDocs(collection(anon, "houses", LOT, "photos"))))
 await t("a thirteenth slot is refused", assertFails(setDoc(doc(han, "houses", LOT, "photos", "13"), photo)))
@@ -328,6 +329,7 @@ await t("extra fields are refused", assertFails(setDoc(doc(han, "houses", LOT, "
 await t("anon can't add a photo", assertFails(setDoc(doc(anon, "houses", LOT, "photos", "6"), photo)))
 await t("another login can't delete a photo", assertFails(deleteDoc(doc(ven, "houses", LOT, "photos", "1"))))
 await t("owner deletes a photo", assertSucceeds(deleteDoc(doc(han, "houses", LOT, "photos", "1"))))
+await t("board removes a photo", assertSucceeds(deleteDoc(doc(bob, "houses", LOT, "photos", "3"))))
 
 console.log(`\n${n - failed}/${n} passed`)
 await env.cleanup()
